@@ -289,7 +289,8 @@ struct BackupsPage: View {
     }
 
     private func choiceSwitch(_ title: String, isOn: Bool, set: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
-        Toggle(title, isOn: Binding(get: { isOn }, set: set))
+        // The closure is wrapped, not passed straight through: Swift 6.3 crashes compiling the direct form.
+        Toggle(title, isOn: Binding(get: { isOn }, set: { set($0) }))
             .labelsHidden().toggleStyle(.accentSwitch).disabled(backups.isBusy)
     }
 
