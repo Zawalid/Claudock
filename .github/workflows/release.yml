@@ -1,0 +1,153 @@
+name: Release
+
+# Pushing a tag like v0.1.0 (made by scripts/release.sh) builds the app, signs and notarizes it, packs a DMG and makes a
+# DRAFT release. Try the DMG, then publish: gh release edit vX.Y.Z --draft=false (the latest/download links and the
+# update feed only work once it is published). Run by hand (Actions, Release, Run workflow) for a throwaway trial draft.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      # Six secrets sign and notarize; a seventh signs the update feed. A real release refuses to go out without them.
+      HAS_SIGNING: ${{ secrets.SIGNING_P12 != '' && secrets.SIGNING_P12_PASSWORD != '' && secrets.SIGNING_IDENTITY != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+      HAS_SPARKLE: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version and check it
+        run: |
+          PROJECT_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$PROJECT_VERSION"
+            TAG="test-$GITHUB_RUN_NUMBER"
+            echo "TRIAL=1" >> "$GITHUB_ENV"
+          else
+            TAG="$GITHUB_REF_NAME"
+            VERSION="${TAG#v}"
+            [ "$VERSION" = "$PROJECT_VERSION" ] || { echo "tag $TAG does not match VERSION $PROJECT_VERSION" >&2; exit 1; }
+            [ "$HAS_SIGNING" = true ] && [ "$HAS_NOTARY" = true ] && [ "$HAS_SPARKLE" = true ] \
+              || { echo "signing, notary or update secrets are missing" >&2; exit 1; }
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Require a green CI run on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 60); do
+            RESULT="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json status,conclusion \
+              --jq 'map(select(.status == "completed")) | (.[0].conclusion // "pending")')"
+            echo "CI for $GITHUB_SHA: $RESULT (check $attempt)"
+            case "$RESULT" in
+              success) exit 0 ;;
+              pending) sleep 30 ;;
+              *) echo "CI did not pass on this commit: $RESULT" >&2; exit 1 ;;
+            esac
+          done
+          echo "No finished CI run for this commit after 30 minutes" >&2
+          exit 1
+
+      - name: Import the signing certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/release.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "$IDENTITY" || { echo "the signing identity is not usable" >&2; exit 1; }
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        env:
+          UNIVERSAL: "1"
+        run: scripts/bundle.sh
+
+      - name: Pack the DMG
+        run: |
+          scripts/make-dmg.sh
+          mv build/Claudock.dmg "build/Claudock-$VERSION.dmg"
+
+      - name: Notarize and staple
+        if: env.HAS_SIGNING == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          echo "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          KEY=(--key "$RUNNER_TEMP/AuthKey.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+          # The app is notarized and stapled first, so the copy inside the DMG and the update zip carry their ticket.
+          ditto -c -k --keepParent build/Claudock.app "$RUNNER_TEMP/Claudock.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/Claudock.zip" "${KEY[@]}" --wait
+          xcrun stapler staple build/Claudock.app
+          scripts/make-dmg.sh
+          mv build/Claudock.dmg "build/Claudock-$VERSION.dmg"
+          xcrun notarytool submit "build/Claudock-$VERSION.dmg" "${KEY[@]}" --wait
+          xcrun stapler staple "build/Claudock-$VERSION.dmg"
+          rm "$RUNNER_TEMP/AuthKey.p8"
+          spctl -a -vv -t exec build/Claudock.app
+
+      - name: Checksum and release notes
+        run: |
+          # A copy under a fixed name, so releases/latest/download/Claudock.dmg always works.
+          cp "build/Claudock-$VERSION.dmg" build/Claudock.dmg
+          (cd build && shasum -a 256 "Claudock-$VERSION.dmg" > "Claudock-$VERSION.dmg.sha256")
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > build/notes.md
+          [ -s build/notes.md ] || echo "Claudock $VERSION" > build/notes.md
+          cp build/notes.md build/update-notes.md
+          {
+            echo
+            echo "### Install"
+            echo "Download the DMG and drag Claudock to Applications, or run \`brew install --cask zawalid/claudock/claudock\`."
+            echo "SHA-256: \`$(cut -d' ' -f1 "build/Claudock-$VERSION.dmg.sha256")\`"
+          } >> build/notes.md
+
+      - name: Build the update feed
+        if: env.HAS_SPARKLE == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          NOTES: build/update-notes.md
+        run: scripts/appcast.sh "$VERSION"
+
+      - name: Draft the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FLAGS=(--draft)
+          TARGET=()
+          if [ "${TRIAL:-0}" = 1 ]; then FLAGS+=(--prerelease); TARGET=(--target "$GITHUB_SHA"); fi
+          UPDATE_FILES=()
+          if [ -f build/appcast/appcast.xml ]; then
+            UPDATE_FILES=(build/appcast/appcast.xml "build/appcast/Claudock-$VERSION.zip")
+          fi
+          gh release create "$TAG" \
+            "build/Claudock-$VERSION.dmg" build/Claudock.dmg "build/Claudock-$VERSION.dmg.sha256" \
+            ${UPDATE_FILES[@]+"${UPDATE_FILES[@]}"} ${TARGET[@]+"${TARGET[@]}"} \
+            --title "Claudock $VERSION" --notes-file build/notes.md "${FLAGS[@]}"

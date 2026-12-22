@@ -1,0 +1,93 @@
+# Claudock
+
+A native Mac app for running several Claude desktop accounts side by side. It keeps their Claude Code conversations and sidebar layout in step, gives each extra account its own app and Terminal command, shows how close each one is to its limits, and lets you pick a conversation up in whichever account has room.
+
+Claudock is not made by, endorsed by or affiliated with Anthropic. Claude is Anthropic's product and name.
+
+Requires macOS 26 and the Claude desktop app in `/Applications`.
+
+## Install
+
+Download `Claudock.dmg` from the [latest release](https://github.com/Zawalid/Claudock/releases/latest) and drag Claudock to Applications. It is signed with a Developer ID and notarized by Apple.
+
+With Homebrew:
+
+```bash
+brew tap zawalid/claudock
+```
+
+```bash
+brew install --cask claudock
+```
+
+## What it does
+
+- **Accounts:** adds, renames and removes accounts, each with its own desktop app, data folder, Claude Code folder and command. Skills, agents, commands and instructions can be shared between them or kept apart.
+- **Conversations and projects:** one list across accounts, with the transcript, and Resume in the desktop app or Terminal.
+- **Limits:** the 5 hour and weekly percentages of every account, in the window, in the menu bar and as optional notifications.
+- **Library:** skills, agents, plugins, MCP servers and instructions in one place.
+- **Safety:** backups before every change, undo, optional daily backups, and a health page.
+
+## What it changes on your Mac
+
+Claudock works on the files Claude keeps, so it is worth knowing which:
+
+- the data folders of your accounts under `~/Library/Application Support`, and the Claude Code folders (`~/.claude` and one per extra account)
+- a small launcher app per extra account in `~/Applications`
+- `~/.zshrc`, only the block of account commands, when you ask for it
+- its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings and backups of what it changed
+
+It refuses to write into an account that is open, backs up what it replaces, and moves what it removes to the Trash. Still, this is young software: use Back up now before your first changes.
+
+## Privacy
+
+Claudock signs in to nothing and sends nothing anywhere. It reads what the Claude apps already saved on your Mac. The one time it goes on the network is to look for a newer version on GitHub, and only when you press Check now or turn on the daily check in Settings.
+
+## Menu bar
+
+The menu bar item shows every account without opening the window: how much of its 5 hour and weekly limits is used, which one has the most left, and the last conversations. The percentages are the ones each account's own Claude app reads and saves in its data folder (`plan-usage-history.json`), so they are as new as the last time that app was open. Reset times are worked out from that history and are approximate, except when Claude said the exact time in a conversation. Nothing is signed in to and nothing is sent anywhere.
+
+Limit alerts (Settings, Notifications, off by default) send a macOS notification when an account's 5 hour or weekly window reaches 90% and when a full one has room again. They come from the same readings, so they arrive only while Claudock is running and as late as those readings are. Starting the app announces nothing about what was already so, and a full window is only called back when a number shows it or its known end has passed.
+
+## Opening conversations and projects
+
+With the Claude desktop app installed, Resume and Open use it, and Terminal stays one click away. Claudock opens the account's copy when it is closed, then hands it the same links the desktop app registers (`claude://resume?session=<id>` and `claude://code/new?folder=<path>`). With more than one copy open the link is sent to the chosen copy's process, so macOS asks once to let Claudock control Claude (System Settings, Privacy & Security, Automation). The desktop app reads command line conversations from Main's history, so a conversation that is only in another account's own history opens in Terminal.
+
+## Backups and undo
+
+- Every command that writes records what it did under `~/Library/Application Support/ClaudeAccounts/backups/<stamp>/` (a copy of each replaced file plus `manifest.json`) and prints `Undo with: claude-accounts undo <stamp>`.
+- `undo` restores replaced files and moves the files the run created to the Trash. Each run can be undone once. It refuses to touch a running copy's data folder. It also works without the account list, guarding every running copy.
+- Snapshots (`claude-accounts backup --to <dir>`, or Back up now in the app) hold every account's conversation list, sidebar layout, skills, agents, commands, instructions and settings. With `--transcripts <dir>` the conversation text of every account is copied too: Main's to `<dir>/projects`, an account with its own history to `<dir>/accounts/<id>/projects`. Accounts that share a history are copied once.
+- In the app, the Backups page chooses which accounts and which of those kinds are backed up. The terminal command always takes everything.
+- In the app, Automatic backups (off by default, on the Backups page) take a backup once a day while the app is open, with the same choices, and when the newest snapshot is a day old or more. Afterwards only the newest 7, 14, 30 or 60 snapshots stay (never fewer than 3, and a snapshot that holds no file does not count toward them); the older ones move to the Trash, and nothing but snapshot folders in the backup folder is ever touched. A failed backup is reported and tried again after an hour; an unplugged drive waits. With it on, closing the window does not quit the app.
+- Bring back conversations (Backups page, once a conversation text folder is chosen) copies the conversation files that the text backup has and the account's folder lacks. A file that is still there is never replaced, links and half copied files in the backup are skipped, it is refused while a Claude Code session uses the folder, and the plan is made again right before writing.
+- In the app, renaming, removing and adding an account, and each share switch, show an Undo button for a few seconds. Undoing a rename puts the name, badge and colour back and rebuilds the old launcher. Undoing a removal puts the entry back in its old place in the account list, its command back in the shell file and rebuilds its launcher; it is only offered when the account's folders were not moved to the Trash, and it refuses when the account list has changed since. Undoing an add removes the new account again with what was made for it (launcher, new folder of links, entry, command), and refuses once the account has been used. Undoing a share switch puts the account's own copy back from the Trash, or the link back in place of the copy, and refuses when that item has changed since or the account is open.
+- The app keeps its own copies too: `config-backups/` before it rewrites `config.json`, `zshrc-backups/` before it changes `~/.zshrc`.
+
+## Install the command-line link
+
+The `claude-accounts` command is inside the app. To call it from anywhere, with the app in Applications:
+
+```bash
+"/Applications/Claudock.app/Contents/Helpers/claude-accounts" install-cli
+```
+
+This creates `~/.local/bin/claude-accounts`, a link to the tool inside the app. Shell aliases and launchers call this link, so after moving the app only the link needs updating (run `install-cli` again from the new place). If something is already there: a link to this tool is left alone; a link to the `Contents/Helpers/claude-accounts` of another app bundle (the app moved) is replaced; anything else (a file, or a link to anything else) is refused unless `--force`. Whatever is replaced is backed up first; a folder is never replaced. `--bin-dir <dir>` picks another folder; `--dry-run` only prints.
+
+## Names
+
+Claudock was called "Claude Accounts" while it was built. The command line tool and the data folder keep the old name, so nothing already set up has to move.
+
+## Build from source
+
+Needs Xcode 26.
+
+```bash
+scripts/bundle.sh
+```
+
+This makes `build/Claudock.app`, signed ad hoc for the Mac that built it. Tests: `swift test --no-parallel`. To try the app on made-up data instead of your own, see `scripts/make-fixture.sh`. The only dependency is [Sparkle](https://github.com/sparkle-project/Sparkle), for updates.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

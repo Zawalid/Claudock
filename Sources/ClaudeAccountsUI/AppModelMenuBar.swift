@@ -1,0 +1,231 @@
+import Foundation
+import ClaudeAccountsCore
+
+/// Whether the menu bar item is on. Read by the app delegate too: with the item there, closing the window does not quit.
+public enum MenuBarPreference {
+    static let key = "showMenuBar"
+    public static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+}
+
+/// The menu bar panel: where every account stands, which one to use now, and the last conversations.
+extension AppModel {
+    /// One limit window of an account.
+    struct PlanMeter: Identifiable, Equatable {
+        var label: String
+        /// Nil when there is no number for it.
+        var percent: Int?
+        /// When it starts over, or why there is no number.
+        var note: String
+        /// When it starts over, if known.
+        var endsAt: Date?
+        var id: String { label }
+    }
+
+    struct PlanCard: Identifiable, Equatable {
+        var account: AccountCopy
+        var plan: String?
+        var isOpen: Bool
+        /// A limit that stops the account now, in a sentence.
+        var alert: String?
+        var meters: [PlanMeter]
+        /// How old the numbers are.
+        var footnote: String
+        var waiting: Int
+        /// "Open" or "Show".
+        var action: String
+        var disabledReason: String?
+        /// Percent left of the tighter of the two main windows; nil when nothing is known.
+        var room: Int?
+        var id: String { account.id }
+    }
+
+    /// The account to use now.
+    struct PlanBest: Equatable {
+        var accountId: String
+        var title: String
+        var detail: String
+        var disabledReason: String?
+
+        /// "Second has the most left: 53% of 5 hours, 67% of the week."
+        var sentence: String { detail.replacingOccurrences(of: "Most left: ", with: "\(label) has the most left: ") + "." }
+        var label: String
+    }
+
+    /// The item is in the menu bar. Set in Settings, or by dragging the icon off the menu bar.
+    public var showsMenuBarItem: Bool {
+        get { workspace.settings.showMenuBar }
+        set { workspace.settings.showMenuBar = newValue }
+    }
+
+    /// Some account is at a limit that has not started over yet.
+    var menuBarShowsLimit: Bool {
+        let now = now()
+        let watch = workspace.watch
+        if countedIds.contains(where: { watch.outNow($0, now: now) != nil || watch.sharedHit($0, now: now) != nil }) { return true }
+        return watch.plan.values.contains { reading in
+            [reading.fiveHour, reading.week].contains { window in
+                guard let window, window.percent >= 100 else { return false }
+                return window.resetsAt.map { $0 > now } ?? true
+            }
+        }
+    }
+
+    var planCards: [PlanCard] {
+        let now = now()
+        let watch = workspace.watch
+        return accounts.map { account in
+            let id = account.id
+            let summary = summary(for: account)
+            let key = openKey(for: account)
+            let reading = watch.plan[id]
+            let out = watch.outNow(id, now: now)
+            let opus = watch.opusOut(id, now: now)
+            let shared = watch.sharedHit(id, now: now)
+
+            /// A limit message gives the exact end. For accounts that share conversations it could be another's, so it
+            /// only counts once the account's own number says it is full.
+            func exactEnd(_ kind: LimitKind, percent: Double?) -> Date? {
+                let message: LimitEvent? = kind == .opus ? opus : (out ?? ((percent ?? 0) >= 100 ? shared : nil))
+                return message?.kind == kind ? message?.resetsAt : nil
+            }
+            func meter(_ label: String, _ kind: LimitKind, _ window: PlanReading.Window?) -> PlanMeter {
+                if let end = exactEnd(kind, percent: window?.percent) {
+                    return PlanMeter(label: label, percent: 100, note: "back in \(Words.until(Self.minutes(from: now, to: end)))", endsAt: end)
+                }
+                guard let window, window.resetsAt.map({ $0 > now }) ?? true else {
+                    return PlanMeter(label: label, percent: nil, note: "no recent reading")
+                }
+                let note = window.resetsAt.map { "resets in about \(Self.roughly(Self.minutes(from: now, to: $0)))" } ?? ""
+                return PlanMeter(label: label, percent: Int(window.percent.rounded()), note: note, endsAt: window.resetsAt)
+            }
+
+            var meters = [meter("5 hours", .five, reading?.fiveHour), meter("Week", .week, reading?.week)]
+            if let window = reading?.weekOpus, window.percent > 0 { meters.append(meter("Opus week", .opus, window)) }
+
+            var alert: String?
+            if let out {
+                alert = "Out of usage. " + (out.resetsAt.map { LimitsReal.back($0, now: now) } ?? "")
+            } else if let shared, watch.group(of: id).allSatisfy({ watch.plan[$0] == nil }) {
+                alert = "\(limitLabel(id)) reached a limit. " + (shared.resetsAt.map { LimitsReal.back($0, now: now) } ?? "")
+            }
+
+            let known = meters.prefix(2).compactMap(\.percent)
+            let room: Int? = out != nil ? 0 : known.max().map { max(0, 100 - $0) }
+
+            let footnote: String
+            if let reading {
+                let age = Self.minutes(from: reading.takenAt, to: now)
+                let when = age < 2 ? "just now" : age < 60 ? "\(age) min ago" : "\(Words.until(age)) ago"
+                footnote = age < 30 ? "Read \(when)" : "Read \(when). Open \(account.label) to update."
+            } else {
+                footnote = "No numbers yet. They appear once \(account.label)'s Claude has been open."
+            }
+
+            let running = status[id]?.desktopRunning == true && status[id]?.runningUnverified == false
+            return PlanCard(
+                account: account, plan: extra(id).plan, isOpen: summary.isOpen, alert: alert, meters: meters,
+                footnote: footnote, waiting: summary.waitingCount, action: running ? "Show" : "Open",
+                disabledReason: key.disabledReason, room: room
+            )
+        }
+    }
+
+    /// The account with the most left, when there is a choice to make.
+    func planBest(_ cards: [PlanCard]) -> PlanBest? {
+        let known = cards.filter { $0.room != nil }
+        guard known.count > 1, let best = known.max(by: { ($0.room ?? 0) < ($1.room ?? 0) }), (best.room ?? 0) > 0 else { return nil }
+        let detail = zip(["of 5 hours", "of the week"], best.meters)
+            .compactMap { words, meter in meter.percent.map { "\(max(0, 100 - $0))% \(words)" } }
+            .joined(separator: ", ")
+        return PlanBest(
+            accountId: best.id, title: "\(best.action) \(best.account.label)", detail: "Most left: \(detail)",
+            disabledReason: best.disabledReason, label: best.account.label
+        )
+    }
+
+    /// The newest conversations.
+    var menuBarRecent: [WorkSession] {
+        Array(workspace.sessions.sessions.filter { !$0.cliId.isEmpty }.sorted { $0.minutesAgo < $1.minutesAgo }.prefix(3))
+    }
+
+    /// Carries a conversation on in the account with room, else in the one it was made in.
+    func resumeFromMenuBar(_ session: WorkSession, preferred: String?) {
+        if let preferred, desktopBlockedReason(session, in: preferred) == nil || resumeBlockedReason(session, in: preferred) == nil {
+            resumePreferred(session, in: preferred)
+        } else {
+            if let preferred, preferred != session.account {
+                notify("\(accountLabel(preferred)) cannot resume this one, so it opens in \(accountLabel(session.account)).")
+            }
+            resumePreferred(session, in: session.account)
+        }
+    }
+
+    /// An estimate is not given to the minute: "40 min", "3 h", "6 d".
+    private nonisolated static func roughly(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = Int((Double(minutes) / 60).rounded())
+        return hours < 48 ? "\(hours) h" : "\(Int((Double(hours) / 24).rounded())) d"
+    }
+
+    private nonisolated static func minutes(from start: Date, to end: Date) -> Int { max(0, Int(end.timeIntervalSince(start) / 60)) }
+
+    /// Keeps the item current while the window is closed or in the background. Safe to call more than once.
+    public func startMenuBarWatch() {
+        guard menuBarTask == nil else { return }
+        let sleep = dependencies.sleep
+        menuBarTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.showsMenuBarItem || self.workspace.settings.limitAlerts { await self.refreshForMenuBar(panelOpened: false) }
+                await self.checkLimitAlerts()
+                if !self.legacyImportPending { await self.backups.runAutomaticBackupIfDue() }
+                do { try await sleep(.seconds(60)) } catch { return }
+            }
+        }
+    }
+
+    /// Reads what the item shows: what is open, the limit numbers and, for an opened panel, the last conversations.
+    /// An opened panel also runs the full pass when the last one is over a minute old. Reads only.
+    func refreshForMenuBar(panelOpened: Bool) async {
+        let stale = lastRefreshed.map { now().timeIntervalSince($0) > 60 } ?? true
+        if loadState == .loading || (panelOpened && stale) {
+            await refresh()
+        } else {
+            await refreshRunning()
+        }
+        await usageFiles.reload(maxAge: 30)
+        if panelOpened {
+            await sessionFiles.reload(maxAge: 30)
+            await loadAccountFacts()
+        }
+    }
+
+    // MARK: Notifications
+
+    /// Turns limit notifications on or off. Turning them on asks macOS first; when it says no, they stay off.
+    func setLimitAlerts(_ on: Bool) async {
+        guard on else {
+            workspace.settings.limitAlerts = false
+            limitAlertTracker.reset()
+            return
+        }
+        if await dependencies.notifier.authorize() {
+            workspace.settings.limitAlerts = true
+        } else {
+            workspace.settings.limitAlerts = false
+            notify("Allow notifications for \(Brand.productName) in System Settings, then turn this on again.")
+        }
+    }
+
+    /// Sends the notifications that the last reading calls for. Waits for the first reading, so starting the app says nothing.
+    func checkLimitAlerts() async {
+        guard workspace.settings.limitAlerts else {
+            limitAlertTracker.reset()
+            return
+        }
+        guard workspace.watch.measured else { return }
+        for alert in limitAlertTracker.alerts(for: planCards, now: now()) {
+            await dependencies.notifier.post(alert)
+        }
+    }
+}

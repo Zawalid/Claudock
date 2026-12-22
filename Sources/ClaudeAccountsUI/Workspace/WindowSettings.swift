@@ -1,0 +1,99 @@
+import AppKit
+import Foundation
+import Observation
+
+/// The settings of the window, all of them read by something. Theme and sidebar counts live in the user defaults;
+/// the rest is in `window-settings.json` in the app's own folder, so a test with its own folder has its own.
+@MainActor
+@Observable
+final class WindowSettings {
+    enum Theme: String, CaseIterable, Sendable { case light, dark, system }
+
+    struct Saved: Codable, Equatable {
+        var openAt: String = "home"
+        var defaultAccount: String = ""
+        var readOnly: Bool = false
+    }
+
+    var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
+        didSet { UserDefaults.standard.set(theme.rawValue, forKey: "theme"); applyTheme() }
+    }
+    var showCounts: Bool = UserDefaults.standard.object(forKey: "showCounts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showCounts, forKey: "showCounts") }
+    }
+
+    var showMenuBar: Bool = MenuBarPreference.isOn {
+        didSet { UserDefaults.standard.set(showMenuBar, forKey: MenuBarPreference.key) }
+    }
+    /// A notification when an account is nearly full and when it has room again. Off until the user allows it.
+    var limitAlerts: Bool = LimitAlertPreference.isOn {
+        didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
+    }
+
+    /// The page the window opens on: "home", "sessions", "projects" or "last".
+    var openAt = "home" { didSet { save() } }
+    /// The account a project with no sessions yet opens with; empty means the main account.
+    var defaultAccount = "" { didSet { save(); changed?() } }
+    /// Nothing is written from the window while this is on.
+    var readOnly = false { didSet { save(); changed?() } }
+
+    /// Why the settings file could not be read or written.
+    private(set) var problem: String?
+
+    @ObservationIgnored private var url: URL?
+    @ObservationIgnored private var isLoading = false
+    /// Told when a setting the rest of the app depends on changes.
+    @ObservationIgnored var changed: (() -> Void)?
+
+    var saved: Saved { Saved(openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly) }
+
+    func load(from url: URL) {
+        self.url = url
+        problem = nil
+        // No file yet is a first run. A file that is there but cannot be read may have said "read only": stay safe.
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
+            isLoading = true
+            readOnly = true
+            isLoading = false
+            problem = "\(url.lastPathComponent) could not be read, so read only is on. Turning it off writes the file afresh."
+            changed?()
+            return
+        }
+        isLoading = true
+        openAt = saved.openAt
+        defaultAccount = saved.defaultAccount
+        readOnly = saved.readOnly
+        isLoading = false
+        changed?()
+    }
+
+    private func save() {
+        guard !isLoading, let url else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(saved).write(to: url, options: .atomic)
+            problem = nil
+        } catch {
+            problem = "The settings could not be saved, so they last until you quit: \(error.localizedDescription)"
+        }
+    }
+
+    func applyTheme() {
+        switch theme {
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
+        case .system: NSApp?.appearance = nil
+        }
+    }
+
+    func resetAll() {
+        theme = .system
+        showCounts = true
+        showMenuBar = true
+        limitAlerts = false
+        openAt = "home"
+        defaultAccount = ""
+        readOnly = false
+    }
+}
