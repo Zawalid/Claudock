@@ -1,17 +1,22 @@
 import Foundation
 import ClaudeAccountsCore
 
-/// Whether the menu bar item is on. Read by the app delegate too: with the item there, closing the window does not quit.
-public enum MenuBarPreference {
-    static let key = "showMenuBar"
-    public static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-}
+/// Where the app shows itself. Read by the app delegate too: with a menu bar item, closing the window does not quit.
+public enum AppPresence: String, CaseIterable, Identifiable, Sendable {
+    case menuBar, both, dock
 
-/// Whether the app starts with no window and no Dock icon. Only with the menu bar item there: without it nothing would
-/// show that the app is running.
-public enum QuietStartPreference {
-    static let key = "startInMenuBar"
-    public static var isOn: Bool { UserDefaults.standard.bool(forKey: key) && MenuBarPreference.isOn }
+    public var id: String { rawValue }
+    public var hasMenuBarItem: Bool { self != .dock }
+    public var hasDockIcon: Bool { self != .menuBar }
+
+    static let key = "presence"
+    /// The one switch there was before this choice, for the menu bar item.
+    static let oldMenuBarKey = "showMenuBar"
+
+    public static var current: AppPresence {
+        if let chosen = UserDefaults.standard.string(forKey: key).flatMap(AppPresence.init(rawValue:)) { return chosen }
+        return UserDefaults.standard.object(forKey: oldMenuBarKey) as? Bool == false ? .dock : .both
+    }
 }
 
 /// The menu bar panel: where every account stands, which one to use now, and the last conversations.
@@ -56,6 +61,11 @@ extension AppModel {
         /// "Second has the most left: 53% of 5 hours, 67% of the week."
         var sentence: String { detail.replacingOccurrences(of: "Most left: ", with: "\(label) has the most left: ") + "." }
         var label: String
+    }
+
+    /// Told when the choice of menu bar, Dock or both changes, to show or remove the Dock icon.
+    public func whenPresenceChanges(_ apply: @escaping () -> Void) {
+        workspace.settings.presenceChanged = apply
     }
 
     /// The item is in the menu bar. Set in Settings, or by dragging the icon off the menu bar.

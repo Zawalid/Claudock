@@ -220,8 +220,7 @@ public struct MenuBarPanel: View {
     }
 
     private func showWindow() {
-        openWindow(id: "main")
-        NSApplication.shared.activate()
+        MainWindow.open()
     }
 }
 

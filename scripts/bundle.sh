@@ -123,6 +123,7 @@ cat > "$staging/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSUIElement</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT licence. Not affiliated with Anthropic.</string>
   <key>SUFeedURL</key><string>$feed_url</string>
   <key>SUPublicEDKey</key><string>$sparkle_public_key</string>

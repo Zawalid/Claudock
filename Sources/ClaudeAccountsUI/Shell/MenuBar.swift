@@ -9,6 +9,8 @@ public enum MainWindow {
     static var opener: (() -> Void)?
 
     public static func open() {
+        // First, so the window opens into an app that is allowed to come forward.
+        NSApplication.shared.setActivationPolicy(.regular)
         opener?()
         NSApplication.shared.activate()
     }

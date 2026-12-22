@@ -126,21 +126,6 @@ import ClaudeAccountsCore
         #expect(refused.toast?.hasPrefix("Allow notifications for") == true)
     }
 
-    @Test func startingInTheMenuBarNeedsTheMenuBarItem() {
-        let keys = [QuietStartPreference.key, MenuBarPreference.key]
-        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, before) {
-                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-            }
-        }
-        UserDefaults.standard.set(true, forKey: QuietStartPreference.key)
-        UserDefaults.standard.set(true, forKey: MenuBarPreference.key)
-        #expect(QuietStartPreference.isOn)
-        UserDefaults.standard.set(false, forKey: MenuBarPreference.key)
-        #expect(!QuietStartPreference.isOn)
-    }
-
     @Test func aReadingThatCrossesTheLineIsPostedOnceAfterTheFirstLookOnly() async throws {
         let before = UserDefaults.standard.object(forKey: LimitAlertPreference.key)
         defer {

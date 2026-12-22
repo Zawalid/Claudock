@@ -16,7 +16,8 @@
   another account or none.
 - Right-click a session in the panel to resume it in either account or in Terminal, or to show its folder. When the
   account at hand is nearly full and another has room, the panel says so and offers it.
-- Start in the menu bar (Settings, General): no window and no Dock icon at launch.
+- Show Claudock in the menu bar, the Dock or both (Settings, General). Menu bar only starts with no window and shows
+  a Dock icon only while a window is open.
 - Send a test notification (Settings), to see that they reach you.
 - The gear in the panel opens the menu bar's own settings: what is written beside the icon (both limits or one; two
   small lines, one line or bars; used or left), which sections the panel has, how many sessions, and which buttons an

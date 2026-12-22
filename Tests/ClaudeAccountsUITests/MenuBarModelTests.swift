@@ -85,18 +85,37 @@ import ClaudeAccountsCore
         #expect(model.fullPassCount == 1)
     }
 
-    @Test func theItemCanBeTurnedOffAndComesBackWithAReset() async throws {
-        let before = UserDefaults.standard.object(forKey: MenuBarPreference.key)
+    @Test func theChoiceOfMenuBarDockOrBothIsKeptAndTheOldSwitchStillCounts() async throws {
+        let keys = [AppPresence.key, AppPresence.oldMenuBarKey]
+        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer {
-            if let before { UserDefaults.standard.set(before, forKey: MenuBarPreference.key) } else { UserDefaults.standard.removeObject(forKey: MenuBarPreference.key) }
+            for (key, value) in zip(keys, before) {
+                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            }
         }
+        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+        #expect(AppPresence.current == .both)
+        UserDefaults.standard.set(false, forKey: AppPresence.oldMenuBarKey)
+        #expect(AppPresence.current == .dock)
+
         let box = try UIBox()
         defer { box.cleanup() }
         let model = AppModel(dependencies: box.dependencies())
+        var changes = 0
+        model.whenPresenceChanges { changes += 1 }
 
+        model.workspace.settings.presence = .menuBar
+        #expect(AppPresence.current == .menuBar && model.showsMenuBarItem && changes == 1)
+        // Dragging the icon off the menu bar leaves the Dock.
         model.showsMenuBarItem = false
-        #expect(!MenuBarPreference.isOn)
+        #expect(AppPresence.current == .dock && !AppPresence.current.hasMenuBarItem)
+        model.showsMenuBarItem = true
+        #expect(AppPresence.current == .both)
+        // Turning on what is already on does not move it off "menu bar".
+        model.workspace.settings.presence = .menuBar
+        model.showsMenuBarItem = true
+        #expect(AppPresence.current == .menuBar)
         model.workspace.settings.resetAll()
-        #expect(MenuBarPreference.isOn && model.showsMenuBarItem)
+        #expect(AppPresence.current == .both)
     }
 }
