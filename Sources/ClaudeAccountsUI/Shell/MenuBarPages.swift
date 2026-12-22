@@ -1,340 +1,202 @@
 import SwiftUI
 import ClaudeAccountsCore
 
-// The pages of the panel. Colour means one thing here: a limit is close (orange) or reached (red). The pace mark is
-// green or orange.
+// The overview pages: each account's limits, the newest conversations, where the week went and the tokens.
 
-/// The panel's colours, as plain colours: the system's label styles would blend into whatever is behind the glass.
-enum MenuBarInk {
-    static let text = dynamic(light: .black, dark: .white)
-    static let dim = text.opacity(0.6)
-    static let faint = text.opacity(0.4)
-    static let rule = text.opacity(0.14)
-    static let track = text.opacity(0.12)
-    /// Laid over the window's material, so that only a little of what is behind comes through.
-    static let glass = dynamic(light: NSColor(white: 0.97, alpha: 0.78), dark: NSColor(srgbRed: 40 / 255, green: 40 / 255, blue: 44 / 255, alpha: 0.74))
+// MARK: - Sessions
 
-    private static func dynamic(light: NSColor, dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
-    }
-}
-
-/// A hairline between the sections of a page.
-struct MenuBarRule: View {
-    var vertical = false
-
-    var body: some View {
-        Rectangle().fill(MenuBarInk.rule).frame(width: vertical ? 0.5 : nil, height: vertical ? nil : 0.5)
-    }
-}
-
-private func level(_ percent: Int) -> Color {
-    percent >= 90 ? .red : percent >= 80 ? .orange : MenuBarInk.text
-}
-
-/// One limit: its name and number, a bar with a mark where an even pace would be, and what that means.
-private struct MenuBarLimit: View {
-    var name: String
-    var percent: Int?
-    var pace: AppModel.Pace?
-    var leading: String = ""
-    var trailing: String = ""
-
-    var body: some View {
-        VStack(spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(name).font(.system(size: 12))
-                Spacer(minLength: 8)
-                Text(percent.map { "\($0)%" } ?? "No reading")
-                    .font(.system(size: 12, weight: percent == nil ? .regular : .semibold).monospacedDigit())
-                    .foregroundStyle(percent.map(level) ?? MenuBarInk.dim)
-            }
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(MenuBarInk.track)
-                    if let percent, percent > 0 {
-                        Capsule().fill(level(percent).opacity(percent >= 80 ? 1 : 0.8))
-                            .frame(width: max(6, geometry.size.width * CGFloat(min(percent, 100)) / 100))
-                    }
-                    if let pace {
-                        Rectangle().fill(pace.reserve >= -3 ? Color.green : .orange)
-                            .frame(width: 2, height: 10)
-                            .offset(x: (geometry.size.width - 2) * pace.expected / 100)
-                    }
-                }
-                // The mark is taller than the bar and reaches out of it evenly.
-                .frame(height: 6)
-            }
-            .frame(height: 6)
-            if !leading.isEmpty || !trailing.isEmpty {
-                HStack(spacing: 8) {
-                    Text(leading)
-                    Spacer(minLength: 8)
-                    Text(trailing)
-                }
-                .font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim).lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// The two limits of an account, and the Opus week when it is in use.
-private struct MenuBarLimits: View {
-    let space: AppModel.MenuBarSpace
-
-    private var card: AppModel.PlanCard { space.card }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let alert = card.alert {
-                Text(alert).font(.system(size: 12, weight: .semibold)).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if space.isEmpty {
-                Text("No reading yet. Claude records its limits while it is open, so open \(card.account.label) once.")
-                    .font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                if let five = card.meters.first {
-                    MenuBarLimit(name: "5-hour limit", percent: five.percent, pace: space.fivePace,
-                                 leading: space.fivePace?.words ?? left(five), trailing: five.percent == nil ? "" : five.note)
-                }
-                if card.meters.count > 1 {
-                    let week = card.meters[1]
-                    MenuBarLimit(name: "Week", percent: week.percent, pace: space.weekPace,
-                                 leading: space.weekPace?.words ?? left(week),
-                                 trailing: week.endsAt != nil ? week.note : space.stale ? "" : space.read ?? "")
-                }
-                if card.meters.count > 2 {
-                    MenuBarLimit(name: "Opus week", percent: card.meters[2].percent, trailing: card.meters[2].note)
-                }
-            }
-            if space.stale || card.waiting > 0 {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(space.stale ? card.footnote : "").fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    if card.waiting > 0 { Text("\(card.waiting) waiting") }
-                }
-                .font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim)
-            }
-        }
-    }
-
-    private func left(_ meter: AppModel.PlanMeter) -> String {
-        meter.percent.map { "\(max(0, 100 - $0))% left" } ?? meter.note
-    }
-}
-
-/// The name of an account, its plan, and the button that opens it.
-private struct MenuBarAccountHead: View {
+/// A conversation as a card: pressing it carries it on. The newest stands out with a play button.
+private struct MenuBarSessionCard: View {
     let model: AppModel
-    let card: AppModel.PlanCard
-    var best = false
-    let showWindow: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(card.account.label).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-            if let plan = card.plan { Text(plan).font(.system(size: 12)).foregroundStyle(MenuBarInk.dim) }
-            if best { Text("Most room").font(.system(size: 11.5)).foregroundStyle(.green) }
-            Spacer(minLength: 8)
-            // Before the first setup no account can be opened from here, so the button leads to the setup.
-            if model.legacyImportPending {
-                Button("Set up", action: showWindow)
-                    .buttonStyle(MenuBarPillStyle())
-                    .help("Finish setup in \(Brand.productName) to open accounts from here")
-                    .accessibilityLabel("Set up \(Brand.productName)")
-            } else {
-                Button(card.action) { model.open(accountId: card.id) }
-                    .buttonStyle(MenuBarPillStyle())
-                    .disabled(card.disabledReason != nil)
-                    .reason(card.disabledReason)
-                    .accessibilityLabel("\(card.action) \(card.account.label)")
-            }
-        }
-    }
-}
-
-// MARK: - Figures
-
-/// Today, the week and how many conversations, then the last two weeks day by day.
-private struct MenuBarFigures: View {
-    let stats: AppModel.MenuBarStats?
-    /// Why the numbers are more than this account's, when they are.
-    var note: String?
-
-    var body: some View {
-        if let stats, stats.busiest == 0 {
-            Text("No tokens counted in the last 14 days").font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim)
-        } else if let stats {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
-                    figure("Today", Words.tokens(k: stats.today))
-                    MenuBarRule(vertical: true).padding(.trailing, 10)
-                    figure("7 days", Words.tokens(k: stats.week))
-                    MenuBarRule(vertical: true).padding(.trailing, 10)
-                    figure("Conversations", "\(stats.conversations)")
-                        .help("Conversations that used tokens in the last 7 days")
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                if let note {
-                    Text(note).font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 8)
-                }
-            }
-            MenuBarRule()
-            chart(stats)
-        } else {
-            Text("Counting tokens").font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim)
-        }
-    }
-
-    private func figure(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(name).font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim)
-            Text(value).font(.system(size: 17, weight: .semibold).monospacedDigit())
-        }
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func chart(_ stats: AppModel.MenuBarStats) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Tokens, last 14 days").font(.system(size: 12))
-                Spacer(minLength: 8)
-                Text("busiest \(Words.tokens(k: stats.busiest))").font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
-            }
-            HStack(alignment: .bottom, spacing: 3) {
-                ForEach(stats.days) { day in
-                    let words = "\(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "en_GB")))): \(Words.tokens(k: day.tokensK)) tokens"
-                    UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2)
-                        .fill(MenuBarInk.text.opacity(day.id == 0 ? 1 : 0.35))
-                        .frame(height: max(2, 54 * CGFloat(day.tokensK) / CGFloat(stats.busiest)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .contentShape(Rectangle())
-                        .help(words)
-                        .accessibilityLabel(words)
-                }
-            }
-            .frame(height: 54)
-        }
-    }
-}
-
-/// Which folders the week's tokens went to.
-private struct MenuBarProjects: View {
-    let projects: [AppModel.MenuBarStats.Project]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("Where this week went").font(.system(size: 12))
-            ForEach(projects) { project in
-                HStack(spacing: 8) {
-                    Text(project.name).lineLimit(1).truncationMode(.middle)
-                        .frame(width: 96, alignment: .leading)
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(MenuBarInk.track)
-                            Capsule().fill(MenuBarInk.text.opacity(0.7))
-                                .frame(width: max(4, geometry.size.width * CGFloat(project.percent) / 100))
-                        }
-                    }
-                    .frame(height: 4)
-                    Text("\(project.percent)%").foregroundStyle(MenuBarInk.dim).monospacedDigit()
-                        .frame(width: 38, alignment: .trailing)
-                }
-                .font(.system(size: 12))
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-}
-
-// MARK: - Conversations
-
-/// A conversation as a menu item: the whole row resumes it.
-private struct MenuBarConversation: View {
-    let title: String
-    let age: String
-    let help: String
-    let run: () -> Void
+    let session: WorkSession
+    /// The account asked for, and the one the press really goes to.
+    let preferred: String?
+    let target: String
+    /// The account whose page this is; nil on the page across all of them.
+    let page: String?
+    let color: Color
+    let newest: Bool
     @State private var hovered = false
 
     var body: some View {
-        Button(action: run) {
+        Button { model.resumeFromMenuBar(session, preferred: preferred) } label: {
             HStack(spacing: 10) {
-                Text(title).font(.system(size: 12)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text("\(project)\(rest)").font(.system(size: 10.5)).lineLimit(1)
+                }
                 Spacer(minLength: 6)
-                Text(age).font(.system(size: 12).monospacedDigit()).foregroundStyle(MenuBarInk.faint)
+                if newest {
+                    Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(.white)
+                        .frame(width: 24, height: 24).background(Circle().fill(Tone.accent))
+                } else {
+                    Text(age).font(.system(size: 11).monospacedDigit()).foregroundStyle(MenuBarInk.faint)
+                }
             }
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(MenuBarInk.text.opacity(hovered ? 0.1 : 0)))
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(MenuBarInk.text.opacity(hovered ? 0.14 : newest ? 0.1 : 0.06)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(help)
-        .accessibilityHint(help)
-        .padding(.horizontal, -6)
-    }
-}
-
-/// The newest conversations, to carry on in `target` (nil: each in its own account).
-private struct MenuBarContinue: View {
-    let model: AppModel
-    let target: String?
-    var showAll: (() -> Void)?
-
-    var body: some View {
-        let sessions = Array(model.menuBarRecent.prefix(2))
-        if !model.sessionFiles.loaded {
-            MenuBarRule()
-            Text("Reading your conversations").font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
-        } else if !sessions.isEmpty {
-            MenuBarRule()
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(heading(sessions)).font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
-                    Spacer(minLength: 8)
-                    if let showAll {
-                        Button("All", action: showAll)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11)).foregroundStyle(MenuBarInk.dim)
-                            .accessibilityLabel("All conversations")
-                    }
-                }
-                ForEach(sessions) { session in
-                    let account = model.menuBarTarget(session, preferred: target) ?? target ?? session.account
-                    MenuBarConversation(title: session.title, age: age(session.minutesAgo), help: "Resume in \(model.accountLabel(account))") {
-                        model.resumeFromMenuBar(session, preferred: target)
-                    }
-                }
-            }
-        }
+        .help("Resume in \(model.accountLabel(target)), used \(age) ago")
     }
 
-    /// Names an account only when every row would open in it.
-    private func heading(_ sessions: [WorkSession]) -> String {
-        guard let target, sessions.allSatisfy({ model.menuBarTarget($0, preferred: target) == target }) else { return "Continue" }
-        return "Continue in \(model.accountLabel(target))"
+    private var project: Text {
+        Text(session.project.isEmpty ? "No project" : session.project).fontWeight(.semibold).foregroundStyle(color)
     }
 
-    private func age(_ minutes: Int) -> String {
+    private var rest: Text {
+        Text(detail.map { ", \($0)" } ?? "").foregroundStyle(MenuBarInk.dim)
+    }
+
+    private var detail: String? {
+        if page != target { return "in \(model.accountLabel(target))" }
+        return session.hasTranscript && session.messages > 0 ? Words.plural(session.messages, "message") : nil
+    }
+
+    private var age: String {
+        let minutes = session.minutesAgo
         if minutes < 1 { return "now" }
         return minutes < 60 ? "\(minutes) m" : minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
     }
 }
 
+private struct MenuBarSessions: View {
+    let model: AppModel
+    var preferred: String?
+    var page: String?
+    var count = 3
+    let colors: [String: Color]
+    let showAll: () -> Void
+
+    var body: some View {
+        let sessions = Array(model.menuBarRecent.prefix(count))
+        if !model.sessionFiles.loaded {
+            MenuBarSectionTitle(title: "Sessions")
+            Text("Reading your conversations").font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim).menuBarCard()
+        } else if !sessions.isEmpty {
+            MenuBarSectionTitle(title: "Sessions", detail: "All \(model.workspace.sessions.sessions.count)", action: showAll)
+            VStack(spacing: 6) {
+                ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                    MenuBarSessionCard(
+                        model: model, session: session, preferred: preferred,
+                        target: model.menuBarTarget(session, preferred: preferred) ?? preferred ?? session.account,
+                        page: page, color: colors[session.project] ?? MenuBarInk.dim, newest: index == 0
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Projects and tokens
+
+/// Where the week's tokens went: one bar in the projects' colours, and what each colour is.
+private struct MenuBarProjects: View {
+    let stats: AppModel.MenuBarStats
+    let colors: [String: Color]
+
+    private var parts: [(name: String, percent: Int, color: Color)] {
+        stats.projects.map { ($0.name, $0.percent, colors[$0.name] ?? MenuBarInk.dim) }
+            + (stats.otherPercent > 0 ? [("Other", stats.otherPercent, MenuBarInk.faint)] : [])
+    }
+
+    var body: some View {
+        MenuBarSectionTitle(title: "Projects", detail: "last 7 days")
+        VStack(alignment: .leading, spacing: 9) {
+            GeometryReader { geometry in
+                let room = geometry.size.width - CGFloat(max(0, parts.count - 1)) * 2
+                HStack(spacing: 2) {
+                    ForEach(parts.indices, id: \.self) { index in
+                        Rectangle().fill(parts[index].color).frame(width: max(3, room * CGFloat(parts[index].percent) / 100))
+                    }
+                }
+            }
+            .frame(height: 10)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 6) {
+                ForEach(parts.indices, id: \.self) { index in
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 3).fill(parts[index].color).frame(width: 9, height: 9)
+                        Text(parts[index].name).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Text("\(parts[index].percent)%").foregroundStyle(MenuBarInk.dim).monospacedDigit()
+                    }
+                    .font(.system(size: 12))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .menuBarCard()
+    }
+}
+
+/// Today, the week and how many conversations, over the last two weeks day by day.
+private struct MenuBarTokens: View {
+    let stats: AppModel.MenuBarStats?
+    let color: Color
+    /// Why the numbers are more than this account's, when they are.
+    var note: String?
+
+    var body: some View {
+        if let stats, stats.busiest > 0 {
+            MenuBarSectionTitle(title: "Tokens", detail: "busiest \(Words.tokens(k: stats.busiest))")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 18) {
+                    figure(Words.tokens(k: stats.today), "today")
+                    figure(Words.tokens(k: stats.week), "7 days")
+                    figure("\(stats.conversations)", "conversations")
+                        .help("Conversations that used tokens in the last 7 days")
+                }
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(stats.days) { day in
+                        let words = "\(day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "en_GB")))): \(Words.tokens(k: day.tokensK)) tokens"
+                        UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3)
+                            .fill(color.opacity(day.id == 0 ? 1 : 0.45))
+                            .frame(height: max(2, 40 * CGFloat(day.tokensK) / CGFloat(stats.busiest)))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            .contentShape(Rectangle())
+                            .help(words)
+                            .accessibilityLabel(words)
+                    }
+                }
+                .frame(height: 40)
+                if let note {
+                    Text(note).font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .menuBarCard()
+        } else {
+            Text(stats == nil ? "Counting tokens" : "No tokens counted in the last 14 days")
+                .font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim).menuBarCard()
+        }
+    }
+
+    private func figure(_ value: String, _ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(.system(size: 17, weight: .bold).monospacedDigit())
+            Text(name).font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim)
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Pages
+
+/// The colours of the project names a page shows: those of the week first, then those of the conversations.
+@MainActor
+private func projectColors(_ model: AppModel, _ stats: AppModel.MenuBarStats?) -> [String: Color] {
+    MenuBarHue.map((stats?.projects.map(\.name) ?? []) + model.menuBarRecent.map(\.project))
+}
 
 struct MenuBarAccountPage: View {
     let model: AppModel
     let space: AppModel.MenuBarSpace
     let showWindow: () -> Void
+    let showConversations: () -> Void
 
     private var card: AppModel.PlanCard { space.card }
 
@@ -342,17 +204,15 @@ struct MenuBarAccountPage: View {
         // Accounts that share their conversations have one set of numbers, under the first of them.
         let counted = model.workspace.watch.group(of: card.id).first ?? card.id
         let stats = model.menuBarStats([counted])
-        VStack(alignment: .leading, spacing: 11) {
+        let colors = projectColors(model, stats)
+        VStack(alignment: .leading, spacing: 10) {
             MenuBarAccountHead(model: model, card: card, showWindow: showWindow)
-            MenuBarRule()
-            MenuBarLimits(space: space)
-            MenuBarRule()
-            MenuBarFigures(stats: stats, note: model.countedTogetherNote(card.id))
-            if model.sessionFiles.loaded, let projects = stats?.projects, !projects.isEmpty {
-                MenuBarRule()
-                MenuBarProjects(projects: projects)
+            MenuBarLimitsCard(space: space)
+            MenuBarSessions(model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations)
+            if model.sessionFiles.loaded, let stats, !stats.projects.isEmpty {
+                MenuBarProjects(stats: stats, colors: colors)
             }
-            MenuBarContinue(model: model, target: card.id)
+            MenuBarTokens(stats: stats, color: AccountColor.resolve(for: card.account).color, note: model.countedTogetherNote(card.id))
         }
     }
 }
@@ -365,17 +225,15 @@ struct MenuBarOverviewPage: View {
 
     var body: some View {
         let best = model.planBest(spaces.map(\.card))
-        VStack(alignment: .leading, spacing: 11) {
-            ForEach(Array(spaces.enumerated()), id: \.element.id) { index, space in
-                if index > 0 { MenuBarRule() }
-                VStack(alignment: .leading, spacing: 8) {
-                    MenuBarAccountHead(model: model, card: space.card, best: best?.accountId == space.id && spaces.count > 1, showWindow: showWindow)
-                    MenuBarLimits(space: space)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(spaces) { space in
+                MenuBarAccountHead(model: model, card: space.card, best: best?.accountId == space.id && spaces.count > 1, showWindow: showWindow)
+                MenuBarLimitsCard(space: space)
             }
-            MenuBarRule()
-            MenuBarFigures(stats: model.menuBarStats(model.countedIds), note: nil)
-            MenuBarContinue(model: model, target: best?.accountId, showAll: showConversations)
+            MenuBarSessions(
+                model: model, preferred: best?.accountId, page: nil, count: 2,
+                colors: projectColors(model, model.menuBarStats(model.countedIds)), showAll: showConversations
+            )
         }
     }
 }

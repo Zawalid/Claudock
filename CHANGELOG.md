@@ -7,6 +7,11 @@
 - A new menu bar panel on glass: swipe between a page across all accounts and one page per account, each with its
   limits and how they stand against an even pace, tokens today, over 7 days and per day, the projects the week went
   to and your last conversations.
+- From that panel you can start a new session in an account, show or open its Claude app, and quit it (a second press
+  confirms).
+- A Skills view in the panel: switch your own skills and your plugins on or off for each account, without deleting
+  anything. The change is backed up first, is refused while a Claude Code session is using that account's folder, and
+  applies to new sessions.
 - The menu bar icon is the Claudock spark, with one ray red while an account is at a limit.
 - Limit numbers show as soon as the app starts, and counting the transcripts is several times faster.
 - A welcome on first launch that sets up your second account: its name, what its command shares, sign-in, bringing

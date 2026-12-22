@@ -443,9 +443,14 @@ enum ProjectHue {
     static let palette: [UInt32] = [0xB7791F, 0x2F6FDB, 0x1C7A6B, 0x6B4FD8, 0x3547A8, 0xC2661D, 0x3C6E57, 0xA8456B, 0x8A5A3B, 0x4F6272]
 
     static func color(for name: String) -> Color {
+        Color(hex: palette[hash(name) % palette.count])
+    }
+
+    /// The same number for a name every time, for picking its colour.
+    static func hash(_ name: String) -> Int {
         var h: UInt32 = 0
         for scalar in name.unicodeScalars { h = h &* 31 &+ scalar.value }
-        return Color(hex: palette[Int(h % UInt32(palette.count))])
+        return Int(h)
     }
 }
 

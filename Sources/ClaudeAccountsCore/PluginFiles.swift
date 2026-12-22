@@ -265,14 +265,37 @@ public func readPluginContents(at path: String) -> PluginContents {
 // MARK: - Writing
 
 /// Switches an installed plugin on or off in the account's `settings.json`, changing nothing else in it.
-///
-/// Refuses when the file is a link (it would change another account too), when it exists but is not valid JSON, and
-/// when `enabledPlugins` is not an object. The file is backed up first; a file that did not exist is recorded as added.
-/// Keys are written sorted and indented, as Claude Code writes them.
 @discardableResult
 public func setPluginEnabled(_ id: String, enabled: Bool, in account: AccountCopy, backup: BackupSession, home: URL) throws -> LibraryWriteResult {
-    guard let folder = cliFolder(of: account, home: home) else { throw LibraryError.noCLIFolder }
     guard !id.isEmpty, id.count < 200, !id.contains("\n") else { throw LibraryError.invalidName(id) }
+    return try setSetting(id, to: enabled, in: "enabledPlugins", of: account, backup: backup, home: home)
+}
+
+/// The skills of an account that `skillOverrides` in its `settings.json` switches off, by folder name.
+public func readSkillsOff(for account: AccountCopy, home: URL) -> Set<String> {
+    guard let folder = cliFolder(of: account, home: home),
+          let settings = jsonObject(at: folder.appendingPathComponent("settings.json"), limit: 5_000_000),
+          let map = settings["skillOverrides"] as? [String: Any]
+    else { return [] }
+    return Set(map.compactMap { $0.value as? String == "off" ? $0.key : nil })
+}
+
+/// Switches one of the account's own skills off, or back on, through `skillOverrides`. The skill's files stay where
+/// they are. Skills that come with a plugin are not affected by this setting; their plugin is what switches them.
+@discardableResult
+public func setSkillEnabled(_ name: String, enabled: Bool, in account: AccountCopy, backup: BackupSession, home: URL) throws -> LibraryWriteResult {
+    guard !name.isEmpty, name.count < 200, !name.contains("\n"), !name.contains("/") else { throw LibraryError.invalidName(name) }
+    // Claude Code takes a skill that is not listed as on, so switching it on removes the line.
+    return try setSetting(name, to: enabled ? nil : "off", in: "skillOverrides", of: account, backup: backup, home: home)
+}
+
+/// Sets or removes one entry of one object in the account's `settings.json`.
+///
+/// Refuses when the file is a link (it would change another account too), when it exists but is not valid JSON, and
+/// when the object is not an object. The file is backed up first; a file that did not exist is recorded as added.
+/// Keys are written sorted and indented, as Claude Code writes them.
+private func setSetting(_ name: String, to value: Any?, in section: String, of account: AccountCopy, backup: BackupSession, home: URL) throws -> LibraryWriteResult {
+    guard let folder = cliFolder(of: account, home: home) else { throw LibraryError.noCLIFolder }
     let fm = FileManager.default
     let url = folder.appendingPathComponent("settings.json")
     var settings: [String: Any] = [:]
@@ -284,15 +307,15 @@ public func setPluginEnabled(_ id: String, enabled: Bool, in account: AccountCop
         }
         settings = object
     }
-    var map: [String: Any]
-    if let current = settings["enabledPlugins"] {
-        guard let object = current as? [String: Any] else { throw LibraryError.notAFile("enabledPlugins in settings.json") }
+    var map: [String: Any] = [:]
+    if let current = settings[section] {
+        guard let object = current as? [String: Any] else { throw LibraryError.notAFile("\(section) in settings.json") }
         map = object
-    } else {
-        map = [:]
     }
-    map[id] = enabled
-    settings["enabledPlugins"] = map
+    // Nothing to remove: the file is left as it is.
+    if value == nil, map[name] == nil { return LibraryWriteResult(changed: []) }
+    map[name] = value
+    settings[section] = map.isEmpty ? nil : map
     let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     if existed { try backup.backupAndRecordRefresh(url) } else { backup.recordAdded(url) }

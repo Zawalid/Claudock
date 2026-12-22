@@ -807,6 +807,31 @@ private struct LibraryBox {
         }
         #expect(try String(contentsOf: box.main.appendingPathComponent("settings.json"), encoding: .utf8) == "{}")
     }
+
+    @Test func switchingASkillChangesOnlyItsKey() throws {
+        let box = try LibraryBox()
+        defer { box.cleanUp() }
+        try box.put(box.main, "settings.json", #"{"theme":"dark","skillOverrides":{"other":"name-only"}}"#)
+        let session = try box.session()
+        func settings() throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: box.main.appendingPathComponent("settings.json"))) as? [String: Any])
+        }
+
+        try setSkillEnabled("notes", enabled: false, in: box.mainCopy, backup: session, home: box.home)
+        #expect(try settings()["theme"] as? String == "dark")
+        #expect(try settings()["skillOverrides"] as? [String: String] == ["other": "name-only", "notes": "off"])
+        #expect(readSkillsOff(for: box.mainCopy, home: box.home) == ["notes"])
+
+        // Back on removes the line, which is how Claude Code reads a skill as on.
+        try setSkillEnabled("notes", enabled: true, in: box.mainCopy, backup: session, home: box.home)
+        #expect(try settings()["skillOverrides"] as? [String: String] == ["other": "name-only"])
+        #expect(readSkillsOff(for: box.mainCopy, home: box.home).isEmpty)
+
+        // Switching on what was never off writes nothing.
+        let result = try setSkillEnabled("new", enabled: true, in: box.mainCopy, backup: session, home: box.home)
+        #expect(result.changed.isEmpty)
+        #expect(throws: LibraryError.self) { try setSkillEnabled("../x", enabled: false, in: box.mainCopy, backup: session, home: box.home) }
+    }
 }
 
 @Suite struct UsageFilesTests {

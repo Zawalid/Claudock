@@ -48,6 +48,8 @@ extension AppModel {
         var days: [Day]
         /// Where the last 7 days went: the three folders with the most, as shares of everything counted.
         var projects: [Project]
+        /// The share of the last 7 days that is in none of them.
+        var otherPercent: Int
         var busiest: Int { days.map(\.tokensK).max() ?? 0 }
     }
 
@@ -93,17 +95,18 @@ extension AppModel {
                 perSession.merge(day.sessionTokens[id] ?? [:], uniquingKeysWith: +)
             }
         }
+        let shares = projects(perSession)
         return MenuBarStats(
             today: lastWeek.filter { $0.daysAgo == 0 }.reduce(0) { $0 + $1.tokens(ids) },
             week: lastWeek.reduce(0) { $0 + $1.tokens(ids) },
             conversations: conversations.count,
             days: watch.usageDays.filter { $0.daysAgo < 14 }.sorted { $0.daysAgo > $1.daysAgo }
                 .map { .init(id: $0.daysAgo, date: $0.date, tokensK: $0.tokens(ids)) },
-            projects: projects(perSession)
+            projects: shares.named, otherPercent: shares.other
         )
     }
 
-    private func projects(_ perSession: [String: Int]) -> [MenuBarStats.Project] {
+    private func projects(_ perSession: [String: Int]) -> (named: [MenuBarStats.Project], other: Int) {
         var names: [String: String] = [:]
         for session in workspace.sessions.sessions where !session.cliId.isEmpty && !session.project.isEmpty {
             names[session.cliId] = session.project
@@ -111,12 +114,13 @@ extension AppModel {
         var totals: [String: Int] = [:]
         for (session, tokens) in perSession { totals[names[session] ?? "", default: 0] += tokens }
         let sum = totals.values.reduce(0, +)
-        guard sum > 0 else { return [] }
+        guard sum > 0 else { return ([], 0) }
         let named = totals.filter { !$0.key.isEmpty }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3)
-        return named.compactMap { name, tokens in
+        let shown = named.compactMap { name, tokens in
             let percent = Int((Double(tokens) / Double(sum) * 100).rounded())
             return percent > 0 ? MenuBarStats.Project(name: name, percent: percent) : nil
         }
+        return (shown, max(0, 100 - shown.reduce(0) { $0 + $1.percent }))
     }
 
     /// How full each account is, in order: the tighter of its two limits. Nil when unknown. The icon says it aloud.

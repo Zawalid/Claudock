@@ -3,10 +3,10 @@ import Observation
 import ClaudeAccountsCore
 
 /// Reads plugins, marketplaces and MCP servers from the accounts' real Claude Code folders into the library store, and
-/// switches a plugin on or off for an account.
+/// switches a plugin or a skill on or off for an account.
 ///
 /// Reading changes nothing and runs off the main actor; secrets are never loaded (only the names of a server's
-/// environment variables). The one change made here is the plugin switch in an account's `settings.json`: it goes
+/// environment variables). The changes made here are those two switches in an account's `settings.json`: each goes
 /// through the app's write gate, is refused while a Claude Code session is using that folder (or it cannot be told), is
 /// backed up so the toast can offer Undo, and is read back afterwards. Installing, updating, removing and everything
 /// about servers and marketplaces runs the account's own `claude` command in Terminal, where the owner sees it.
@@ -14,6 +14,8 @@ import ClaudeAccountsCore
 @Observable
 final class PluginFilesModel {
     private(set) var loaded = false
+    /// The skills each account has switched off, by folder name.
+    private(set) var skillsOff: [String: Set<String>] = [:]
 
     @ObservationIgnored private let dependencies: AppDependencies
     @ObservationIgnored private let store: LibraryStore
@@ -56,6 +58,8 @@ final class PluginFilesModel {
         let home = dependencies.context.home
         let projects = sessions.projects.compactMap { project in project.full.map { (project.id, $0) } }
         let input = await Self.scan(accounts: accounts, home: home, projects: projects)
+        let off = await Self.readOff(accounts: accounts, home: home)
+        if skillsOff != off { skillsOff = off }
         let built = RealPlugins.build(input, now: dependencies.now())
         if store.plugins != built.plugins { store.plugins = built.plugins }
         if store.markets != built.markets { store.markets = built.markets }
@@ -88,7 +92,12 @@ final class PluginFilesModel {
         return RealPlugins.Input(accounts: accounts, plugins: plugins, contents: contents, listings: listings, projectServers: servers)
     }
 
-    // MARK: The plugin switch
+    @concurrent
+    private nonisolated static func readOff(accounts: [AccountCopy], home: URL) async -> [String: Set<String>] {
+        Dictionary(accounts.map { ($0.id, readSkillsOff(for: $0, home: home)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    // MARK: The switches
 
     private struct Outcome: Sendable {
         var message: String
@@ -96,18 +105,30 @@ final class PluginFilesModel {
         var changed: Bool
     }
 
+    private enum Target: Sendable {
+        case plugin(id: String)
+        case skill
+    }
+
     /// Switches an installed plugin on or off for one account.
     func setEnabled(_ plugin: LibraryPlugin, account accountId: String, on: Bool) async {
+        await change(.plugin(id: plugin.id), named: plugin.name, account: accountId, on: on)
+    }
+
+    /// Switches one of an account's own skills off, or back on.
+    func setSkill(_ name: String, account accountId: String, on: Bool) async {
+        await change(.skill, named: name, account: accountId, on: on)
+    }
+
+    private func change(_ target: Target, named name: String, account accountId: String, on: Bool) async {
         guard let account = accounts().first(where: { $0.id == accountId }) else { return }
-        let id = plugin.id
-        let name = plugin.name
         let label = account.label
         let folder = account.cliConfigDir.map { Paths.expandTilde($0, home: dependencies.context.home) }
             ?? (account.isDefault ? dependencies.context.home.appendingPathComponent(".claude").path : nil)
         let context = dependencies.context
         var outcome: Outcome?
         let refused = await dependencies.writeGate.perform("Switching \(name) on \(label)") {
-            outcome = await Self.execute(id: id, on: on, account: account, folder: folder, name: name, context: context)
+            outcome = await Self.execute(target, on: on, account: account, folder: folder, name: name, context: context)
         }
         if let refused {
             say(refused)
@@ -127,7 +148,7 @@ final class PluginFilesModel {
     }
 
     @concurrent
-    private nonisolated static func execute(id: String, on: Bool, account: AccountCopy, folder: String?, name: String, context: RunnerContext) async -> Outcome {
+    private nonisolated static func execute(_ target: Target, on: Bool, account: AccountCopy, folder: String?, name: String, context: RunnerContext) async -> Outcome {
         guard let folder else { return Outcome(message: "\(account.label) has no Claude Code folder. Nothing was changed.", stamp: nil, changed: false) }
         let clis = RunningCLIs(lister: context.cliLister, home: context.home)
         if clis.isRunning(configDir: folder) {
@@ -141,7 +162,10 @@ final class PluginFilesModel {
             return Outcome(message: error.localizedDescription + " Nothing was changed.", stamp: nil, changed: false)
         }
         do {
-            try setPluginEnabled(id, enabled: on, in: account, backup: session, home: context.home)
+            switch target {
+            case .plugin(let id): try setPluginEnabled(id, enabled: on, in: account, backup: session, home: context.home)
+            case .skill: try setSkillEnabled(name, enabled: on, in: account, backup: session, home: context.home)
+            }
             try session.finish()
             return Outcome(message: "\(on ? "Turned on" : "Turned off") \(name) on \(account.label). Backed up first.", stamp: session.stamp, changed: true)
         } catch {
