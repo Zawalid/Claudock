@@ -179,7 +179,10 @@ private struct GeneralForm: View {
         }
         .onAppear { atLogin = model.startsAtLogin }
         Group("Sessions") {
-            SettingRow("Account for new projects", "A project with no conversations yet, and none chosen on its page, opens with this account.", divider: false) {
+            SettingRow("Open conversations in", "Where a conversation carries on when you press Resume or pick it in the menu bar.", divider: false) {
+                choice("Open conversations in", $settings.sessionsIn, [(WindowSettings.SessionHome.app, "Claude app"), (.terminal, "Terminal")])
+            }
+            SettingRow("Account for new projects", "A project with no conversations yet, and none chosen on its page, opens with this account.") {
                 choice("Account for new projects", $settings.defaultAccount, [("", "The main account")] + model.accounts.filter { !$0.isDefault }.map { ($0.id, $0.label) })
             }
         }

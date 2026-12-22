@@ -120,12 +120,16 @@ extension AppModel {
         openInDesktop(link, account: account)
     }
 
-    /// The desktop app when it can take the conversation, else Terminal.
+    /// Conversations open in the Claude app unless Settings says Terminal, or there is no Claude app at all.
+    var opensSessionsInTerminal: Bool { workspace.settings.sessionsIn == .terminal || !desktopLinksAvailable }
+
+    /// Carries a conversation on the way Settings says. When that way cannot take it, says why; it never changes to
+    /// the other one by itself.
     func resumePreferred(_ session: WorkSession, in account: String) {
-        if desktopBlockedReason(session, in: account) == nil {
-            resumeInDesktop(session, in: account)
-        } else {
+        if opensSessionsInTerminal {
             resume(session, in: account)
+        } else {
+            resumeInDesktop(session, in: account)
         }
     }
 

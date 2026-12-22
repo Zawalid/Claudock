@@ -170,9 +170,13 @@ struct HomeContinue: View {
                     HStack(spacing: 6) { Image(systemName: "play.fill").font(.system(size: 10)); Text("Resume in \(model.accountLabel(session.account))") }
                 }
                 .buttonStyle(.key)
+                // The other way of the two, next to the one Settings chose.
                 if model.desktopLinksAvailable {
-                    Button { model.resume(session, in: session.account) } label: {
-                        HStack(spacing: 6) { Symbol("terminal", size: 12); Text("Terminal") }
+                    let terminal = !model.opensSessionsInTerminal
+                    Button {
+                        if terminal { model.resume(session, in: session.account) } else { model.resumeInDesktop(session, in: session.account) }
+                    } label: {
+                        HStack(spacing: 6) { Symbol(terminal ? "terminal" : "macwindow", size: 12); Text(terminal ? "Terminal" : "Desktop app") }
                     }
                     .buttonStyle(.line)
                 }

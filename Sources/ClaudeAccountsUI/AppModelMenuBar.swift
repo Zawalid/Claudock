@@ -148,16 +148,27 @@ extension AppModel {
         Array(workspace.sessions.sessions.filter { !$0.cliId.isEmpty }.sorted { $0.minutesAgo < $1.minutesAgo }.prefix(3))
     }
 
-    /// Carries a conversation on in the account with room, else in the one it was made in.
-    func resumeFromMenuBar(_ session: WorkSession, preferred: String?) {
-        if let preferred, desktopBlockedReason(session, in: preferred) == nil || resumeBlockedReason(session, in: preferred) == nil {
-            resumePreferred(session, in: preferred)
-        } else {
-            if let preferred, preferred != session.account {
-                notify("\(accountLabel(preferred)) cannot resume this one, so it opens in \(accountLabel(session.account)).")
-            }
-            resumePreferred(session, in: session.account)
+    /// Where the panel would carry a conversation on: the account asked for, else the one it was made in, else one
+    /// whose app is open, else any that can. Nil when none can.
+    func menuBarTarget(_ session: WorkSession, preferred: String?) -> String? {
+        let open = accounts.map(\.id).filter { status[$0]?.desktopRunning == true }
+        let candidates = [preferred, session.account].compactMap { $0 } + open + accounts.map(\.id)
+        return candidates.first {
+            opensSessionsInTerminal ? resumeBlockedReason(session, in: $0) == nil : desktopBlockedReason(session, in: $0) == nil
         }
+    }
+
+    /// Carries a conversation on from the panel, saying so when it could not be the account asked for.
+    func resumeFromMenuBar(_ session: WorkSession, preferred: String?) {
+        let asked = preferred ?? session.account
+        guard let target = menuBarTarget(session, preferred: preferred) else {
+            resumePreferred(session, in: asked)
+            return
+        }
+        if target != asked {
+            notify("\(accountLabel(asked)) cannot open this one, so it opens in \(accountLabel(target)).")
+        }
+        resumePreferred(session, in: target)
     }
 
     /// An estimate is not given to the minute: "40 min", "3 h", "6 d".

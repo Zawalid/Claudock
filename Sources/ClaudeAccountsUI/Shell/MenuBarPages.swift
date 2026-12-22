@@ -286,7 +286,6 @@ private struct MenuBarConversation: View {
 /// The newest conversations, to carry on in `target` (nil: each in its own account).
 private struct MenuBarContinue: View {
     let model: AppModel
-    let title: String
     let target: String?
     var showAll: (() -> Void)?
 
@@ -299,7 +298,7 @@ private struct MenuBarContinue: View {
             MenuBarRule()
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
+                    Text(heading(sessions)).font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
                     Spacer(minLength: 8)
                     if let showAll {
                         Button("All", action: showAll)
@@ -309,13 +308,19 @@ private struct MenuBarContinue: View {
                     }
                 }
                 ForEach(sessions) { session in
-                    let account = target ?? session.account
+                    let account = model.menuBarTarget(session, preferred: target) ?? target ?? session.account
                     MenuBarConversation(title: session.title, age: age(session.minutesAgo), help: "Resume in \(model.accountLabel(account))") {
-                        model.resumeFromMenuBar(session, preferred: account)
+                        model.resumeFromMenuBar(session, preferred: target)
                     }
                 }
             }
         }
+    }
+
+    /// Names an account only when every row would open in it.
+    private func heading(_ sessions: [WorkSession]) -> String {
+        guard let target, sessions.allSatisfy({ model.menuBarTarget($0, preferred: target) == target }) else { return "Continue" }
+        return "Continue in \(model.accountLabel(target))"
     }
 
     private func age(_ minutes: Int) -> String {
@@ -347,7 +352,7 @@ struct MenuBarAccountPage: View {
                 MenuBarRule()
                 MenuBarProjects(projects: projects)
             }
-            MenuBarContinue(model: model, title: "Continue", target: card.id)
+            MenuBarContinue(model: model, target: card.id)
         }
     }
 }
@@ -370,7 +375,7 @@ struct MenuBarOverviewPage: View {
             }
             MenuBarRule()
             MenuBarFigures(stats: model.menuBarStats(model.countedIds), note: nil)
-            MenuBarContinue(model: model, title: best.map { "Continue in \($0.label)" } ?? "Continue", target: best?.accountId, showAll: showConversations)
+            MenuBarContinue(model: model, target: best?.accountId, showAll: showConversations)
         }
     }
 }

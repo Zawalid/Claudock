@@ -8,11 +8,15 @@ import Observation
 @Observable
 final class WindowSettings {
     enum Theme: String, CaseIterable, Sendable { case light, dark, system }
+    /// Where a conversation is carried on.
+    enum SessionHome: String, CaseIterable, Sendable { case app, terminal }
 
     struct Saved: Codable, Equatable {
         var openAt: String = "home"
         var defaultAccount: String = ""
         var readOnly: Bool = false
+        /// Absent means the Claude app; optional so that a file written before this setting still reads.
+        var sessionsIn: String?
     }
 
     var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
@@ -36,6 +40,8 @@ final class WindowSettings {
     var defaultAccount = "" { didSet { save(); changed?() } }
     /// Nothing is written from the window while this is on.
     var readOnly = false { didSet { save(); changed?() } }
+    /// Where conversations open: the Claude app unless Terminal is chosen.
+    var sessionsIn = SessionHome.app { didSet { save() } }
 
     /// Why the settings file could not be read or written.
     private(set) var problem: String?
@@ -45,7 +51,9 @@ final class WindowSettings {
     /// Told when a setting the rest of the app depends on changes.
     @ObservationIgnored var changed: (() -> Void)?
 
-    var saved: Saved { Saved(openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly) }
+    var saved: Saved {
+        Saved(openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue)
+    }
 
     func load(from url: URL) {
         self.url = url
@@ -64,6 +72,7 @@ final class WindowSettings {
         openAt = saved.openAt
         defaultAccount = saved.defaultAccount
         readOnly = saved.readOnly
+        sessionsIn = saved.sessionsIn.flatMap(SessionHome.init(rawValue:)) ?? .app
         isLoading = false
         changed?()
     }
@@ -95,5 +104,6 @@ final class WindowSettings {
         openAt = "home"
         defaultAccount = ""
         readOnly = false
+        sessionsIn = .app
     }
 }
