@@ -193,11 +193,15 @@ extension AppModel {
         } else {
             await refreshRunning()
         }
-        await usageFiles.reload(maxAge: 30)
-        if panelOpened {
-            await sessionFiles.reload(maxAge: 30)
-            await loadAccountFacts()
+        guard panelOpened else {
+            await usageFiles.reload(maxAge: 30)
+            return
         }
+        // Side by side: the conversations must not wait for the transcripts to be counted.
+        async let usage: Void = usageFiles.reload(maxAge: 30)
+        async let conversations: Void = sessionFiles.reload(maxAge: 30)
+        _ = await (usage, conversations)
+        await loadAccountFacts()
     }
 
     // MARK: Notifications

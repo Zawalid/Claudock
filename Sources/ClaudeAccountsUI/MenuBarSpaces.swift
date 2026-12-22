@@ -1,7 +1,7 @@
 import Foundation
 import ClaudeAccountsCore
 
-/// What the menu bar panel says about each account, and about all of them on one clock. Works only from the plan cards
+/// What the menu bar panel says about each account. Works only from the plan cards
 /// and the readings, so everything here can be checked with a fixed time.
 extension AppModel {
     /// What one account can still do, in words.
@@ -58,27 +58,6 @@ extension AppModel {
         var week: WeekStrip?
         var id: String { card.id }
     }
-
-    /// One account's next hours.
-    struct RelayLane: Identifiable, Equatable {
-        struct Segment: Identifiable, Equatable {
-            enum Kind: Equatable { case free, nearlyFull, blocked }
-            var from: Double
-            var to: Double
-            var kind: Kind
-            var label: String
-            var id: Double { from }
-        }
-
-        var card: PlanCard
-        var segments: [Segment]
-        var five: Int?
-        var week: Int?
-        var id: String { card.id }
-    }
-
-    /// The hours the overview looks ahead.
-    nonisolated static var relayHours: Double { 8 }
 
     var menuBarSpaces: [MenuBarSpace] {
         let now = now()
@@ -185,67 +164,7 @@ extension AppModel {
         return WeekStrip(percent: percent, left: left, days: days)
     }
 
-    /// Every account over the next hours: who can work when.
-    func relay(_ spaces: [MenuBarSpace]) -> [RelayLane] {
-        let now = now()
-        let x = { @Sendable (date: Date) -> Double in min(1, max(0, date.timeIntervalSince(now) / (AppModel.relayHours * 3600))) }
-        return spaces.map { space in
-            let five = space.card.meters.first
-            let week = space.card.meters.count > 1 ? space.card.meters[1] : nil
-            var segments: [RelayLane.Segment] = []
-
-            /// Blocked until `back`, free after it.
-            func out(until back: Date?, _ label: String) {
-                guard let back, x(back) < 1 else {
-                    segments = [.init(from: 0, to: 1, kind: .blocked, label: label)]
-                    return
-                }
-                segments = [
-                    .init(from: 0, to: x(back), kind: .blocked, label: "out"),
-                    .init(from: x(back), to: 1, kind: .free, label: "from \(Self.clock(back, now: now))"),
-                ]
-            }
-
-            if space.isEmpty {
-                segments = [.init(from: 0, to: 1, kind: .blocked, label: "no reading")]
-            } else if let percent = week?.percent, percent >= 100 {
-                out(until: week?.endsAt, "week used up")
-            } else if space.card.room == 0 {
-                out(until: five?.endsAt, "out")
-            } else {
-                let weekLow = (week?.percent ?? 0) >= 90
-                let room = weekLow ? "\(100 - (week?.percent ?? 0))% of the week" : five?.percent.map { "\(100 - $0)% room" } ?? "room"
-                let kind: RelayLane.Segment.Kind = weekLow ? .nearlyFull : .free
-                if let chart = space.chart, chart.fills, let projection = chart.projection, x(chart.endsAt) > 0 {
-                    let full = x(chart.startsAt.addingTimeInterval(projection.x * 5 * 3600))
-                    let back = x(chart.endsAt)
-                    if full > 0 { segments.append(.init(from: 0, to: full, kind: kind, label: "")) }
-                    if back > full { segments.append(.init(from: full, to: back, kind: .blocked, label: "")) }
-                    if back < 1 { segments.append(.init(from: back, to: 1, kind: kind, label: "again \(Self.clock(chart.endsAt, now: now))")) }
-                } else {
-                    segments = [.init(from: 0, to: 1, kind: kind, label: room)]
-                }
-            }
-            return RelayLane(card: space.card, segments: segments, five: five?.percent, week: week?.percent)
-        }
-    }
-
-    /// The top of the overview: which account to use now.
-    func relayVerdict(_ spaces: [MenuBarSpace]) -> Verdict {
-        if let best = planBest(spaces.map(\.card)), let space = spaces.first(where: { $0.id == best.accountId }) {
-            let headline = best.disabledReason == nil ? "Use \(best.label) now" : "\(best.label) has the most room"
-            let parts = zip(["of 5 hours", "of the week"], space.card.meters)
-                .compactMap { words, meter in meter.percent.map { "\(max(0, 100 - $0))% \(words)" } }
-            return Verdict(headline: headline, detail: best.disabledReason ?? "\(parts.joined(separator: " and ")) left")
-        }
-        let known = spaces.filter { !$0.isEmpty }
-        if known.isEmpty { return Verdict(headline: "No readings yet", detail: "Claude records its limits while it is open") }
-        if known.allSatisfy({ $0.card.room == 0 }) { return Verdict(headline: "Every account is out", detail: "The bars show when each comes back", bad: true) }
-        if let only = known.first, known.count == 1 { return Verdict(headline: "\(only.card.account.label): \(only.verdict.headline.lowercasedFirst)", detail: only.verdict.detail, bad: only.verdict.bad) }
-        return Verdict(headline: "Where each account stands", detail: "")
-    }
-
-    /// How full each account is for the menu bar icon, in order: the tighter of its two limits. Nil when unknown.
+    /// How full each account is, in order: the tighter of its two limits. Nil when unknown. The icon says it aloud.
     var menuBarGauges: [MenuBarGauge] {
         planCards.map { MenuBarGauge(label: $0.account.label, used: $0.room.map { 100 - $0 }) }
     }
@@ -254,9 +173,4 @@ extension AppModel {
 struct MenuBarGauge: Equatable {
     var label: String
     var used: Int?
-    var isNearlyFull: Bool { (used ?? 0) >= 90 }
-}
-
-private extension String {
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }

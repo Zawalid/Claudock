@@ -37,10 +37,7 @@ import ClaudeAccountsCore
             #expect(alpha.chart?.points.map(\.percent) == [0, 2, 40, 80])
             #expect(alpha.chart?.fills == true)
             #expect(spaces.last?.verdict.headline == "Lasts until it resets")
-            // The test accounts have no app to open, so it is named without offering to use it.
-            #expect(model.relayVerdict(spaces).headline == "Beta has the most room")
-            let lane = try #require(model.relay(spaces).first)
-            #expect(lane.segments.map(\.kind) == [.free, .blocked, .free])
+            #expect(model.planBest(spaces.map(\.card))?.accountId == "beta")
             #expect(model.menuBarGauges.map(\.used) == [80, 12])
         }
     }
@@ -50,9 +47,7 @@ import ClaudeAccountsCore
             let alpha = try #require(spaces.first)
             #expect(alpha.verdict.headline.hasPrefix("Back at "))
             #expect(alpha.verdict.detail == "Out of the 5 hour limit for 1 h 50 min more")
-            #expect(model.relay(spaces).first?.segments.map(\.kind) == [.blocked, .free])
             #expect(spaces.last?.isEmpty == true && spaces.last?.verdict.headline == "No reading yet")
-            #expect(model.relay(spaces).last?.segments.map(\.label) == ["no reading"])
             #expect(model.menuBarGauges == [MenuBarGauge(label: "Alpha", used: 100), MenuBarGauge(label: "Beta", used: nil)])
         }
     }

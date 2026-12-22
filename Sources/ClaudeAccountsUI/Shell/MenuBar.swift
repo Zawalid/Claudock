@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import ClaudeAccountsCore
 
-/// The icon in the menu bar: one small gauge per account, filled by how much of its tighter limit is used, red when
-/// nearly full.
+/// The icon in the menu bar: the Claudock spark, one ray pulled out. That ray turns red while an account is at a limit.
 public struct MenuBarLabel: View {
     let model: AppModel
 
@@ -13,54 +12,54 @@ public struct MenuBarLabel: View {
 
     public var body: some View {
         let gauges = model.menuBarGauges
-        Group {
-            if gauges.isEmpty {
-                Image(systemName: Glyph.accounts)
-            } else {
-                Image(nsImage: MenuBarGaugeImage.make(gauges))
-            }
-        }
-        .accessibilityLabel(spoken(gauges))
+        let limit = model.menuBarShowsLimit
+        Image(nsImage: MenuBarSpark.image(atLimit: limit))
+            .accessibilityLabel(spoken(gauges, limit: limit))
     }
 
-    private func spoken(_ gauges: [MenuBarGauge]) -> String {
+    private func spoken(_ gauges: [MenuBarGauge], limit: Bool) -> String {
         let parts = gauges.map { gauge in gauge.used.map { "\(gauge.label) \($0) percent used" } ?? "\(gauge.label) not read" }
-        return ([Brand.productName] + parts).joined(separator: ", ")
+        return ([limit ? "\(Brand.productName), an account is at a limit" : Brand.productName] + parts).joined(separator: ", ")
     }
 }
 
-enum MenuBarGaugeImage {
-    /// A template image while every account has room, so the menu bar colours it. With a red gauge it draws its own
-    /// colours, taking the text colour of wherever it is drawn for the others.
-    static func make(_ gauges: [MenuBarGauge]) -> NSImage {
-        let shown = Array(gauges.prefix(6))
-        let colored = shown.contains(where: \.isNearlyFull)
-        let image = NSImage(size: NSSize(width: CGFloat(shown.count) * 8 - 3, height: 18), flipped: false) { _ in
-            for (index, gauge) in shown.enumerated() {
-                let ink: NSColor = gauge.isNearlyFull ? .systemRed : colored ? .labelColor : .black
-                let frame = NSRect(x: CGFloat(index) * 8, y: 1.5, width: 5, height: 15)
-                let outline = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 2, yRadius: 2)
-                ink.withAlphaComponent(0.55).setStroke()
-                outline.lineWidth = 1
-                outline.stroke()
-                if let used = gauge.used, used > 0 {
-                    let height = max(2.5, frame.height * CGFloat(min(used, 100)) / 100)
-                    ink.setFill()
-                    NSBezierPath(roundedRect: NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: height), xRadius: 2, yRadius: 2).fill()
+/// The app icon's spark, drawn flat for the menu bar. The shape and its proportions are those of
+/// `scripts/render-app-icon.py`: eight rods, long and short in turn, the upper right one pulled out of its seat.
+enum MenuBarSpark {
+    static func image(atLimit: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            let centre = NSPoint(x: rect.midX, y: rect.midY)
+            let unit: CGFloat = 2.75
+            let width: CGFloat = 0.78
+            for ray in 0..<8 {
+                let pulled = ray == 7
+                let angle = (CGFloat(ray) * 45 + 90) * .pi / 180
+                let start: CGFloat = pulled ? 1.42 : 0.62
+                let end: CGFloat = pulled ? 3.62 : ray.isMultiple(of: 2) ? 3.12 : 2.55
+                func point(_ distance: CGFloat) -> NSPoint {
+                    NSPoint(x: centre.x + cos(angle) * distance * unit, y: centre.y + sin(angle) * distance * unit)
                 }
+                let rod = NSBezierPath()
+                rod.move(to: point(start + width / 2))
+                rod.line(to: point(end - width / 2))
+                rod.lineWidth = width * unit
+                rod.lineCapStyle = .round
+                // A template image is recoloured by the menu bar; a red ray needs the others to pick their own colour.
+                (atLimit ? (pulled ? NSColor.systemRed : .labelColor) : .black).setStroke()
+                rod.stroke()
             }
             return true
         }
-        image.isTemplate = !colored
+        image.isTemplate = !atLimit
         return image
     }
 }
 
-/// What the menu bar icon opens: a page across all accounts, then one page per account, side by side. Swipe between
-/// them, use the arrow keys, or press a badge at the bottom.
+/// What the menu bar icon opens, on the system's glass: a page across all accounts, then one per account, side by side.
+/// Swipe between them, use the arrow keys, or press a name at the top.
 public struct MenuBarPanel: View {
-    static let width: CGFloat = 372
-    static let height: CGFloat = 512
+    static let width: CGFloat = 320
+    static let tallest: CGFloat = 540
     /// The page across all accounts.
     static let overview = ""
 
@@ -70,6 +69,8 @@ public struct MenuBarPanel: View {
     @State private var page: String? = MenuBarPanel.overview
     /// Which page is in view, with the fraction of the way to the next.
     @State private var progress: CGFloat = 0
+    /// What each page needs, so the panel is as tall as its tallest page and no taller.
+    @State private var heights: [String: CGFloat] = [:]
 
     public init(model: AppModel) {
         self.model = model
@@ -80,27 +81,26 @@ public struct MenuBarPanel: View {
         VStack(spacing: 0) {
             if spaces.isEmpty {
                 Text(model.loadState == .loading ? "Reading your accounts" : "No accounts to show. Open \(Brand.productName) to set up.")
-                    .font(.system(size: 13)).foregroundStyle(Tone.soft)
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(20)
-                    .frame(width: Self.width, height: 160)
+                    .frame(width: Self.width)
             } else {
+                tabs(spaces)
                 pages(spaces)
             }
             // What the window would say in its banner, for when it is closed.
             if let note = model.toast {
-                Text(note).font(.system(size: 12)).foregroundStyle(Tone.warn)
+                Text(note).font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.bottom, 8)
+                    .padding(.horizontal, 14).padding(.bottom, 8)
             }
-            Rectangle().fill(Tone.line).frame(height: 1)
-            dock(spaces)
+            Divider()
+            footer
         }
         .frame(width: Self.width)
-        .background(wash(spaces))
-        .background(Tone.shell)
-        .foregroundStyle(Tone.text)
+        .containerBackground(.thinMaterial, for: .window)
         .background { arrowKeys(spaces) }
         .onAppear {
             model.startMenuBarWatch()
@@ -108,16 +108,45 @@ public struct MenuBarPanel: View {
         }
     }
 
+    /// The pages by name, with a marker that moves with the finger.
+    private func tabs(_ spaces: [AppModel.MenuBarSpace]) -> some View {
+        let names = [(Self.overview, "All")] + spaces.map { ($0.id, $0.card.account.label) }
+        let each = (Self.width - 28 - 4) / CGFloat(min(names.count, 4))
+        return ScrollView(.horizontal) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.primary.opacity(0.12))
+                    .frame(width: each, height: 22)
+                    .offset(x: min(max(progress, 0), CGFloat(names.count - 1)) * each)
+                HStack(spacing: 0) {
+                    ForEach(names, id: \.0) { id, name in
+                        Button { go(id) } label: {
+                            Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                .padding(.horizontal, 4)
+                                .frame(width: each, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(page == id ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(2)
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(0.06)))
+        .padding(.horizontal, 14).padding(.top, 12)
+    }
+
     private func pages(_ spaces: [AppModel.MenuBarSpace]) -> some View {
-        ScrollView(.horizontal) {
+        let height = min(Self.tallest, heights.values.max() ?? 320)
+        return ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                MenuBarOverviewPage(model: model, spaces: spaces, showConversations: showConversations)
-                    .frame(width: Self.width, height: Self.height)
-                    .id(Self.overview)
+                measured(Self.overview, height: height) {
+                    MenuBarOverviewPage(model: model, spaces: spaces, showWindow: showWindow, showConversations: showConversations)
+                }
                 ForEach(spaces) { space in
-                    MenuBarAccountPage(model: model, space: space)
-                        .frame(width: Self.width, height: Self.height)
-                        .id(space.id)
+                    measured(space.id, height: height) { MenuBarAccountPage(model: model, space: space, showWindow: showWindow) }
                 }
             }
             .scrollTargetLayout()
@@ -128,7 +157,21 @@ public struct MenuBarPanel: View {
         .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x / max(1, $0.containerSize.width) }) { _, new in
             progress = new
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(width: Self.width, height: height)
+    }
+
+    /// One page: it reports the height it wants and scrolls when that is more than the panel has.
+    private func measured(_ id: String, height: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        ScrollView {
+            content()
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(width: Self.width, alignment: .topLeading)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { heights[id] = $0 }
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: Self.width, height: height)
+        .id(id)
     }
 
     /// Left and right move between pages. Shortcuts rather than a focused view, so no button on a page looks focused.
@@ -141,17 +184,8 @@ public struct MenuBarPanel: View {
         .accessibilityHidden(true)
     }
 
-    /// The colour of the page in view, blending into the next one as the finger moves.
-    private func wash(_ spaces: [AppModel.MenuBarSpace]) -> Color {
-        let colors = [Tone.graphite] + spaces.map { model.tint($0.id) }
-        let at = min(max(progress, 0), CGFloat(colors.count - 1))
-        let index = Int(at)
-        let next = min(index + 1, colors.count - 1)
-        return colors[index].mix(with: colors[next], by: Double(at - CGFloat(index))).opacity(0.12)
-    }
-
     private func go(_ id: String) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { page = id }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { page = id }
     }
 
     private func step(_ by: Int, _ spaces: [AppModel.MenuBarSpace]) {
@@ -160,44 +194,16 @@ public struct MenuBarPanel: View {
         go(ids[min(max(current + by, 0), ids.count - 1)])
     }
 
-    private func dock(_ spaces: [AppModel.MenuBarSpace]) -> some View {
+    private var footer: some View {
         HStack(spacing: 2) {
-            ScrollView(.horizontal) {
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Tone.chosen)
-                        .frame(width: 34, height: 30)
-                        .offset(x: min(max(progress, 0), CGFloat(spaces.count)) * 38)
-                    HStack(spacing: 4) {
-                        spaceKey(name: "All accounts", id: Self.overview) {
-                            Image(systemName: "text.justify.left").font(.system(size: 13, weight: .semibold))
-                        }
-                        ForEach(spaces) { space in
-                            spaceKey(name: space.card.account.label, id: space.id) {
-                                MenuBarBadge(account: space.card.account, size: 19)
-                            }
-                        }
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            Spacer(minLength: 6)
+            Button("Open \(Brand.productName)", action: showWindow)
+                .buttonStyle(MenuBarPillStyle())
+            Spacer(minLength: 8)
             MenuBarIconButton(symbol: "arrow.clockwise", name: "Refresh now") { Task { await model.refreshForMenuBar(panelOpened: true) } }
-            MenuBarIconButton(symbol: "macwindow", name: "Open \(Brand.productName)") { showWindow() }
             MenuBarIconButton(symbol: "gearshape", name: "Settings") { model.selection = .settings; showWindow() }
             MenuBarIconButton(symbol: "power", name: "Quit \(Brand.productName)") { NSApplication.shared.terminate(nil) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-    }
-
-    private func spaceKey(name: String, id: String, @ViewBuilder face: () -> some View) -> some View {
-        Button { go(id) } label: {
-            face().frame(width: 34, height: 30).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(page == id ? .isSelected : [])
+        .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
     private func showConversations() {
@@ -211,7 +217,30 @@ public struct MenuBarPanel: View {
     }
 }
 
-/// A square key with a symbol: quiet until the pointer is over it.
+/// A small quiet button that sits on glass.
+struct MenuBarPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Pill(configuration: configuration)
+    }
+
+    private struct Pill: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 11.5, weight: .medium))
+                .padding(.horizontal, 10)
+                .frame(height: 22)
+                .background(Capsule().fill(.primary.opacity(configuration.isPressed ? 0.2 : hovered && enabled ? 0.15 : 0.09)))
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(Capsule())
+                .onHover { hovered = $0 }
+        }
+    }
+}
+
 private struct MenuBarIconButton: View {
     let symbol: String
     let name: String
@@ -221,10 +250,10 @@ private struct MenuBarIconButton: View {
     var body: some View {
         Button(action: run) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(hovered ? Tone.text : Tone.soft)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? Tone.chosen : .clear))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(hovered ? .primary : .secondary)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.primary.opacity(hovered ? 0.1 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
