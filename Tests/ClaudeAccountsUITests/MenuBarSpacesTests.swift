@@ -73,4 +73,14 @@ import ClaudeAccountsCore
         #expect(alpha.projects.isEmpty)
         #expect(model.menuBarStats(["alpha", "beta"])?.week == 125)
     }
+
+    @Test func conversationsAreReadBeforeThePanelIsOpened() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        _ = try box.writeCLIFolders()
+        let model = AppModel(dependencies: box.dependencies())
+        #expect(!model.sessionFiles.loaded)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(model.sessionFiles.loaded)
+    }
 }
