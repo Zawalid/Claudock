@@ -55,6 +55,7 @@ final class PluginFilesModel {
 
     private func readOnce() async {
         let accounts = accounts()
+        guard !accounts.isEmpty else { return }
         let home = dependencies.context.home
         let projects = sessions.projects.compactMap { project in project.full.map { (project.id, $0) } }
         let input = await Self.scan(accounts: accounts, home: home, projects: projects)

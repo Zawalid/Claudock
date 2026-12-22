@@ -57,7 +57,9 @@ struct SessionsPage: View {
         let several = store.sessions.filter { $0.holders.count > 1 }.count
         return PageHead(
             "Sessions",
-            subtitle: "\(Words.plural(store.sessions.count, "conversation")) across \(Words.plural(model.accounts.count, "account")), \(month) this month. \(several) live in more than one."
+            subtitle: store.sessions.isEmpty && !model.sessionFiles.loaded
+                    ? "Reading \(Words.plural(model.accounts.count, "account"))."
+                    : "\(Words.plural(store.sessions.count, "conversation")) across \(Words.plural(model.accounts.count, "account")), \(month) this month. \(several) live in more than one."
         ) {
             Button {
                 menu = PopMenuSpec(anchor: "new", entries: model.newSessionEntries(), trailingEdge: true)

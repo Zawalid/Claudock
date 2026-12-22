@@ -78,6 +78,7 @@ final class LibraryFilesModel {
     private func readOnce() async {
         guard !isSaving else { return }
         let accounts = accounts()
+        guard !accounts.isEmpty else { return }
         let home = home
         let result = await Self.scan(accounts: accounts, home: home)
         guard !isSaving else { return }

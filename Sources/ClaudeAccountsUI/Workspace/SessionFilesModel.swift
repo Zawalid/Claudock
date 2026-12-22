@@ -79,6 +79,8 @@ final class SessionFilesModel {
 
     private func readOnce() async {
         let accounts = accounts()
+        // Asked before the accounts are read: finding nothing then says nothing about the conversations.
+        guard !accounts.isEmpty else { return }
         let context = dependencies.context
         let now = dependencies.now()
         let fresh = infoCache.filter { now.timeIntervalSince($0.value.at) < 10 }.mapValues(\.info)

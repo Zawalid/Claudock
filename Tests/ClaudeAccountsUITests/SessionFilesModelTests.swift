@@ -216,6 +216,23 @@ import ClaudeAccountsCore
     private func waitUntil(_ what: () -> Bool) async {
         for _ in 0..<100 where !what() { try? await Task.sleep(for: .milliseconds(50)) }
     }
+
+    /// At launch the menu bar asks for the conversations while the accounts are still being read.
+    @Test func aReadBeforeTheAccountsAreKnownDoesNotCountAsOne() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        try box.addSession("s1", to: box.alphaSessions)
+        let model = AppModel(dependencies: box.dependencies())
+
+        await model.sessionFiles.reload(maxAge: 30)
+        #expect(!model.sessionFiles.loaded)
+
+        await model.refresh()
+        // The same moment on the clock: an earlier empty read must not make this one be skipped.
+        await model.sessionFiles.reload(maxAge: 30)
+        #expect(model.sessionFiles.loaded)
+        #expect(model.workspace.sessions.sessions.count == 1)
+    }
 }
 
 @Suite struct RealSessionsTests {

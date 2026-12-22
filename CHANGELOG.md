@@ -25,6 +25,11 @@
 - A welcome on first launch that sets up your second account: its name, what its command shares, sign-in, bringing
   conversations over and the settings worth choosing once. Open it again from the Help menu.
 
+### Fixed
+
+- Conversations could show as none for minutes after opening the app: an early read, made before the accounts were
+  known, counted as done.
+
 ## [0.1.1] - 2026-12-22
 
 First release.
