@@ -14,10 +14,21 @@ enum RealUsage {
         }
         var raw: [Int: [String: Int]] = [:]
         let known = Set(accounts)
-        // The calendar is asked once per quarter hour, not once per answer: no time zone changes within one.
+        // Answers of one conversation, model and quarter hour are added up first, and then filed once: there are
+        // hundreds of thousands of answers, and this runs every minute. No time zone changes within a quarter hour.
+        var models: [String: String] = [:]
         var quarters: [Int: (ago: Int, hour: Int)] = [:]
-        for record in records where known.contains(record.account) {
+        var index = 0
+        while index < records.count {
+            let record = records[index]
             let quarter = record.time / 900
+            var tokens = 0
+            while index < records.count, records[index].time / 900 == quarter, records[index].session == record.session,
+                  records[index].account == record.account, records[index].model == record.model {
+                tokens += records[index].tokens
+                index += 1
+            }
+            guard known.contains(record.account) else { continue }
             let when = quarters[quarter] ?? {
                 let time = Date(timeIntervalSince1970: TimeInterval(record.time))
                 let start = calendar.startOfDay(for: time)
@@ -26,14 +37,15 @@ enum RealUsage {
             quarters[quarter] = when
             let ago = when.ago
             guard ago >= 0, ago < window else { continue }
-            raw[ago, default: [:]][record.account, default: 0] += record.tokens
-            let model = name(of: record.model)
-            days[ago].modelTokens[record.account, default: [:]][model, default: 0] += record.tokens
+            raw[ago, default: [:]][record.account, default: 0] += tokens
+            let model = models[record.model] ?? name(of: record.model)
+            models[record.model] = model
+            days[ago].modelTokens[record.account, default: [:]][model, default: 0] += tokens
             var hours = days[ago].hourTokens[record.account] ?? Array(repeating: 0, count: 24)
-            hours[min(max(when.hour, 0), 23)] += record.tokens
+            hours[min(max(when.hour, 0), 23)] += tokens
             days[ago].hourTokens[record.account] = hours
             days[ago].conversationIds[record.account, default: []].insert(record.session)
-            days[ago].sessionTokens[record.account, default: [:]][record.session, default: 0] += record.tokens
+            days[ago].sessionTokens[record.account, default: [:]][record.session, default: 0] += tokens
         }
         for (ago, perAccount) in raw {
             days[ago].tokensK = perAccount.mapValues { Int((Double($0) / 1000).rounded()) }

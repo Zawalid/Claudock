@@ -280,7 +280,7 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
     var out = UsageScan()
     var groups: [String: [String]] = [:]
     var groupOrder: [String] = []
-    var files: [(account: String, url: URL, under: URL, size: Int, modified: Double)] = []
+    var files: [(account: String, url: URL, session: String, size: Int, modified: Double)] = []
     for account in ordered {
         let folder: URL
         if let dir = account.cliConfigDir, !dir.isEmpty {
@@ -305,7 +305,11 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
                 else { continue }
                 // Nothing in a file untouched since the cutoff is newer than the cutoff.
                 guard Int(modified.timeIntervalSince1970) >= cutoff else { continue }
-                files.append((account.id, file, sub, size, modified.timeIntervalSince1970))
+                // `<id>.jsonl` is conversation `<id>`; a file inside `<id>/` (a sub agent) belongs to `<id>` as well.
+                let level = walker.level
+                let parts = file.pathComponents
+                let session = level > 1 && parts.count >= level ? parts[parts.count - level] : file.deletingPathExtension().lastPathComponent
+                files.append((account.id, file, session, size, modified.timeIntervalSince1970))
             }
         }
     }
@@ -313,7 +317,7 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
         _ = cache.file(at: $0.url, size: $0.size, modified: $0.modified)
     }
     for file in files {
-        let session = sessionName(of: file.url, under: file.under)
+        let session = file.session
         let read = cache.file(at: file.url, size: file.size, modified: file.modified)
         for entry in read.entries where entry.time >= cutoff {
             if !entry.messageId.isEmpty, !seenAnswers.insert(entry.messageId).inserted { continue }
@@ -326,18 +330,6 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
     }
     out.shared = groupOrder.compactMap { path in groups[path].flatMap { $0.count > 1 ? $0 : nil } }
     return out
-}
-
-/// `<id>.jsonl` is conversation `<id>`; a file inside `<id>/` (a sub agent) belongs to `<id>` as well.
-private func sessionName(of file: URL, under folder: URL) -> String {
-    // The enumerator may spell the folder differently (/var and /private/var): compare by components from the end.
-    let parts = file.resolvingSymlinksInPath().pathComponents
-    let base = folder.resolvingSymlinksInPath().pathComponents
-    var shared = 0
-    while shared < min(parts.count, base.count), parts[shared] == base[shared] { shared += 1 }
-    let below = Array(parts.dropFirst(shared))
-    if below.count > 1 { return below[0] }
-    return file.deletingPathExtension().lastPathComponent
 }
 
 /// The CSV of the Usage page: one line per day and account, in thousands of tokens.
