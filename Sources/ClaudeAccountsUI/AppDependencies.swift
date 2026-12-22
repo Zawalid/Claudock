@@ -39,6 +39,8 @@ public struct AppDependencies: Sendable {
     public var chooseFolder: @MainActor @Sendable (_ prompt: String, _ startingAt: URL?) async -> URL?
     /// Opens an app (a launcher). Tests pass a recorder; the app opens it with Launch Services.
     public var openApplication: @MainActor @Sendable (URL) -> Void
+    /// Asks an app to quit, the way Command Q does. False when it cannot be asked. Only the real app passes one.
+    public var quitApplication: @MainActor @Sendable (Int32) -> Bool
     /// The normal Claude app, which the main account opens (it has no launcher).
     public var claudeApp: URL
     /// Shows a file or folder in Finder.
@@ -64,8 +66,10 @@ public struct AppDependencies: Sendable {
         reveal: (@MainActor @Sendable (URL) -> Void)? = nil,
         notifier: LimitNotifier = .silent,
         desktop: DesktopLinker = .none,
-        updates: AppUpdates = .none
+        updates: AppUpdates = .none,
+        quitApplication: @escaping @MainActor @Sendable (Int32) -> Bool = { _ in false }
     ) {
+        self.quitApplication = quitApplication
         self.updates = updates
         self.notifier = notifier
         self.desktop = desktop
@@ -99,7 +103,10 @@ public struct AppDependencies: Sendable {
         if context.legacyCopies == nil {
             context.legacyCopies = defaultLegacyCopies(home: context.home)
         }
-        return AppDependencies(context: context, notifier: .system, desktop: .system, updates: updates)
+        return AppDependencies(
+            context: context, notifier: .system, desktop: .system, updates: updates,
+            quitApplication: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false }
+        )
     }
 
     /// `~/Personal/Projects/ClaudeAccounts/copies.json`, where the old scripts keep their list.

@@ -241,6 +241,8 @@ public final class AppModel {
     private(set) var toastAction: ToastAction?
     /// The add-account sheet, while it is open.
     public var addAccount: AddAccountModel?
+    /// The welcome, while it covers the window.
+    public private(set) var onboarding: OnboardingModel?
     /// The remove-account confirmation, while it is open.
     public var removal: RemoveAccountModel?
 
@@ -498,6 +500,28 @@ public final class AppModel {
             }
         }
         rename = nil
+    }
+
+    // MARK: The welcome
+
+    /// Opens the welcome (once). Not while a dialog is open or an old account list waits to be imported.
+    public func startOnboarding() {
+        guard onboarding == nil, activeSheet == nil, !legacyImportPending else { return }
+        let flow = OnboardingModel(app: self, dependencies: dependencies)
+        onboarding = flow
+        Task { await flow.load() }
+    }
+
+    /// Opens the welcome when this Mac has no account yet and it was never finished or skipped.
+    public func startOnboardingIfNeeded() {
+        if loadState == .empty, !OnboardingPreference.isDone { startOnboarding() }
+    }
+
+    public func endOnboarding() {
+        guard let flow = onboarding, !flow.isCreating, !flow.bring.isRunning else { return }
+        flow.close()
+        onboarding = nil
+        selection = .home
     }
 
     // MARK: Adding and removing accounts

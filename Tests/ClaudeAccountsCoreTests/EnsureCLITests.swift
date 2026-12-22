@@ -77,6 +77,22 @@ private struct EnsureBox {
         #expect(second.collected.out.first == "linked 0, pruned 0, kept 1")
     }
 
+    @Test func anAccountThatKeepsItsOwnSkillsIsLeftAlone() throws {
+        let env = try EnsureBox()
+        defer { env.cleanup() }
+        try env.mainSkill("alpha")
+        try editConfig(context: env.box.context()) { config in
+            let index = config.accounts.firstIndex { $0.id == "beta" }!
+            config.accounts[index].keepsOwnSkills = true
+        }
+
+        let result = env.run("beta")
+
+        #expect(result.status == 0)
+        #expect(result.collected.out.isEmpty)
+        #expect(!env.isLink(env.betaCLI.appendingPathComponent("skills/alpha")))
+    }
+
     @Test func quietHidesKeptNotesAndIdleCounts() throws {
         let env = try EnsureBox()
         defer { env.cleanup() }

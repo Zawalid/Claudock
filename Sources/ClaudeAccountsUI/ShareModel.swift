@@ -445,6 +445,17 @@ public final class ShareModel {
             message = "Quit the Claude Code sessions using \(folder) first (or their state cannot be read). Nothing was changed."
             return
         }
+        // Sharing all skills also ends the "keeps its own skills" choice, so later ones are linked as they appear.
+        if copy.keepsOwnSkills == true {
+            do {
+                try editAccount(id: copy.id, context: dependencies.context, now: dependencies.now()) { account, _ in
+                    account.keepsOwnSkills = nil
+                }
+            } catch {
+                message = error.localizedDescription
+                return
+            }
+        }
         isWorking = true
         let result = await Self.repair(copy: copy, main: main)
         isWorking = false

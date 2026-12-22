@@ -2,6 +2,30 @@ import Foundation
 import Observation
 import ClaudeAccountsCore
 
+/// What a new account's command takes from the main account. The desktop app is not affected: its Code tab reads the
+/// main folder whatever is chosen here.
+public struct AccountShares: Equatable, Sendable {
+    public var conversations: Bool
+    public var instructions: Bool
+    public var skills: Bool
+    public var agents: Bool
+
+    public init(conversations: Bool = true, instructions: Bool = true, skills: Bool = true, agents: Bool = true) {
+        self.conversations = conversations
+        self.instructions = instructions
+        self.skills = skills
+        self.agents = agents
+    }
+
+    public static let all = AccountShares()
+    public static let nothing = AccountShares(conversations: false, instructions: false, skills: false, agents: false)
+
+    /// The whole items to link, skills aside.
+    var items: [ShareItem] {
+        (conversations ? [ShareItem.projects] : []) + (instructions ? [.claudeMD] : []) + (agents ? [.agents] : [])
+    }
+}
+
 /// Everything adding an account would create, worked out without writing anything.
 public struct AddAccountPlan: Equatable, Sendable {
     /// The config entry that would be added.
@@ -17,6 +41,8 @@ public struct AddAccountPlan: Equatable, Sendable {
     public var launcherPath: String
     /// Items of the main CLI folder that would be linked, such as `projects` and `skills/review`.
     public var sharedItems: [String]
+    /// What was chosen to share.
+    public var shares: AccountShares
     /// The main CLI folder the links point into.
     public var mainCLIFolder: String
     /// The new entry as it would be written into `config.json`.
@@ -85,6 +111,9 @@ public final class AddAccountModel {
 
     /// The colour of the new account: the first of the four non-main colours no account has yet, until chosen.
     public var color: BadgeColor = .jade
+
+    /// What the new account's command takes from the main account; everything unless changed before the preview.
+    public var shares = AccountShares.all
 
     public var badge: String = "" {
         didSet {
@@ -227,7 +256,8 @@ public final class AddAccountModel {
         let outcome = await Self.makePlan(
             label: label, badge: badge, color: color, context: dependencies.context,
             applications: dependencies.launcherLocator.applicationsFolder,
-            zshrc: dependencies.zshrc, enginePath: dependencies.enginePath, configBackupDir: dependencies.configBackupDir
+            zshrc: dependencies.zshrc, enginePath: dependencies.enginePath, configBackupDir: dependencies.configBackupDir,
+            shares: shares
         )
         isPlanning = false
         guard current == generation, step == .form else { return }
@@ -263,12 +293,12 @@ public final class AddAccountModel {
     @concurrent
     nonisolated static func makePlan(
         label rawLabel: String, badge: String, color: BadgeColor? = nil, context: RunnerContext, applications: URL, zshrc: URL,
-        enginePath: String, configBackupDir: URL
+        enginePath: String, configBackupDir: URL, shares: AccountShares = .all
     ) async -> Result<AddAccountPlan, Refused> {
         do {
             return .success(try plan(
                 label: rawLabel, badge: badge, color: color, context: context, applications: applications, zshrc: zshrc,
-                enginePath: enginePath, configBackupDir: configBackupDir
+                enginePath: enginePath, configBackupDir: configBackupDir, shares: shares
             ))
         } catch let refused as Refused {
             return .failure(refused)
@@ -279,7 +309,7 @@ public final class AddAccountModel {
 
     nonisolated static func plan(
         label rawLabel: String, badge: String, color: BadgeColor? = nil, context: RunnerContext, applications: URL, zshrc: URL,
-        enginePath: String, configBackupDir: URL
+        enginePath: String, configBackupDir: URL, shares: AccountShares = .all
     ) throws -> AddAccountPlan {
         let fm = FileManager.default
         let home = context.home
@@ -312,15 +342,13 @@ public final class AddAccountModel {
 
         let account = AccountCopy(
             id: uniqueId(slug(label), among: everyone), label: label, badge: badge, isDefault: false,
-            dataDir: dataFolder.path, cliConfigDir: cliFolder.path, color: color?.rawValue
+            dataDir: dataFolder.path, cliConfigDir: cliFolder.path, color: color?.rawValue,
+            keepsOwnSkills: shares.skills ? nil : true
         )
         let main = mainAccount(in: everyone, home: home)
         let mainFolder = main.flatMap(\.cliConfigDir) ?? home.appendingPathComponent(".claude").path
-        var shared = ["projects", "CLAUDE.md", "agents"].filter { fm.fileExists(atPath: mainFolder + "/" + $0) }
-        let skills = ((try? fm.contentsOfDirectory(atPath: mainFolder + "/skills")) ?? [])
-            .filter { !$0.hasPrefix(".") && $0 != "synced" && fm.fileExists(atPath: mainFolder + "/skills/" + $0) }
-            .sorted()
-        shared += skills.map { "skills/\($0)" }
+        var shared = shares.items.map(\.relativePath).filter { fm.fileExists(atPath: mainFolder + "/" + $0) }
+        if shares.skills { shared += skillNames(in: mainFolder).map { "skills/\($0)" } }
 
         let newConfig = AppConfig(accounts: everyone + [account], enginePath: base.enginePath)
         // A recorded engine that is gone (the app moved) is not written into new aliases.
@@ -333,10 +361,18 @@ public final class AddAccountModel {
         return AddAccountPlan(
             account: account, number: number, aliasName: aliasName(for: account) ?? "claude\(number)",
             cliFolder: cliFolder.path, dataFolder: dataFolder.path, launcherPath: launcher.path,
-            sharedItems: shared, mainCLIFolder: mainFolder, configEntry: entry, configPath: context.configURL.path,
+            sharedItems: shared, shares: shares, mainCLIFolder: mainFolder, configEntry: entry, configPath: context.configURL.path,
             defaultEntry: defaultEntry, aliasDiff: alias.diff, aliasProblem: alias.problem, zshrcPath: zshrc.path,
             aliasConflicts: alias.conflicts, configBackupDir: configBackupDir.path, enginePath: engine, baseConfig: read.data, newConfig: newConfig
         )
+    }
+
+    /// The skills of a command line folder that can be linked, in name order.
+    nonisolated static func skillNames(in folder: String) -> [String] {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(atPath: folder + "/skills")) ?? [])
+            .filter { !$0.hasPrefix(".") && $0 != "synced" && fm.fileExists(atPath: folder + "/skills/" + $0) }
+            .sorted()
     }
 
     /// Never creates an account over something already on disk.
@@ -545,14 +581,14 @@ public final class AddAccountModel {
         return outcome
     }
 
-    /// Links `projects`, `CLAUDE.md` and `agents`, then each skill, from the main CLI folder into the new one.
+    /// Links what was chosen from the main CLI folder into the new one: `projects`, `CLAUDE.md`, `agents`, each skill.
     nonisolated static func linkSharedItems(_ plan: AddAccountPlan, context: RunnerContext) throws -> [String] {
         var log: [String] = []
         let main = AccountCopy(
             id: "main-cli", label: "Main", badge: "M", isDefault: true, dataDir: "/nonexistent",
             cliConfigDir: plan.mainCLIFolder
         )
-        for item in [ShareItem.projects, .claudeMD, .agents] {
+        for item in plan.shares.items {
             let switchPlan = planSwitch(item, to: .shared, copy: plan.account, main: main)
             if let reason = switchPlan.blockedReason {
                 log.append("Skipped \(item.relativePath): \(reason)")
@@ -562,6 +598,7 @@ public final class AddAccountModel {
             try applySwitch(switchPlan, running: false, confirm: true, remover: context.remover)
             log.append("Linked \(item.relativePath)")
         }
+        guard plan.shares.skills else { return log }
         let skills = repairSkillLinks(copy: plan.account, main: main)
         log.append("Linked \(counted(skills.linked, "skill"))")
         log += skills.kept.map { "Left alone: \($0)" }

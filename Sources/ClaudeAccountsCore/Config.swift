@@ -13,6 +13,9 @@ public struct AccountCopy: Codable, Equatable, Sendable {
     public var sessionsDir: String?
     /// The account's colour, one of `BadgeColor`'s names. When nil, `BadgeColor.resolve(for:)` picks a stable one.
     public var color: String?
+    /// True when this account was set up without the main account's skills: the command's `ensure-cli` run then
+    /// leaves its `skills` folder alone instead of linking every skill again.
+    public var keepsOwnSkills: Bool?
 
     public init(
         id: String,
@@ -24,7 +27,8 @@ public struct AccountCopy: Codable, Equatable, Sendable {
         layoutFrom: String? = nil,
         layoutAuto: Bool = false,
         sessionsDir: String? = nil,
-        color: String? = nil
+        color: String? = nil,
+        keepsOwnSkills: Bool? = nil
     ) {
         self.id = id
         self.label = label
@@ -36,6 +40,7 @@ public struct AccountCopy: Codable, Equatable, Sendable {
         self.layoutAuto = layoutAuto
         self.sessionsDir = sessionsDir
         self.color = color
+        self.keepsOwnSkills = keepsOwnSkills
     }
 }
 

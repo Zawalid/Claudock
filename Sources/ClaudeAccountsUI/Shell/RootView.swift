@@ -24,14 +24,19 @@ public struct RootView: View {
         let sheet = model.activeSheet
         ZStack {
             WindowGlass()
-            HStack(spacing: 0) {
-                SidebarView(model: model)
-                PageRouter(model: model)
+            if let flow = model.onboarding {
+                OnboardingView(app: model, flow: flow)
+                    .transition(.opacity)
+            } else {
+                HStack(spacing: 0) {
+                    SidebarView(model: model)
+                    PageRouter(model: model)
+                }
+                .ignoresSafeArea(.container, edges: .top)
+                .environment(\.modalBackdrop, sheet != nil)
+                .disabled(sheet != nil)
+                .accessibilityHidden(sheet != nil)
             }
-            .ignoresSafeArea(.container, edges: .top)
-            .environment(\.modalBackdrop, sheet != nil)
-            .disabled(sheet != nil)
-            .accessibilityHidden(sheet != nil)
 
             if let toast = model.toast {
                 ToastView(text: toast, actionLabel: model.toastAction?.label, act: { model.runToastAction() }, close: { model.dismissToast() })
@@ -40,7 +45,7 @@ public struct RootView: View {
                     .transition(.opacity)
             }
 
-            if model.showPalette, sheet == nil {
+            if model.showPalette, sheet == nil, model.onboarding == nil {
                 Rectangle().fill(Color.black.opacity(0.35)).ignoresSafeArea()
                     .onTapGesture { model.showPalette = false }
                 PaletteView(model: model)
@@ -68,6 +73,7 @@ public struct RootView: View {
             model.applyStoredTheme()
             model.startMenuBarWatch()
             await model.start()
+            model.startOnboardingIfNeeded()
         }
         .onChange(of: scenePhase, initial: true) {
             // Restore before the first load; a remembered account that no longer exists is replaced by the
@@ -299,7 +305,14 @@ public struct AccountCommands: Commands {
                 model.presentAddAccount()
             }
             .keyboardShortcut("n", modifiers: .command)
-            .disabled(model.activeSheet != nil || model.legacyImportPending)
+            .disabled(model.activeSheet != nil || model.legacyImportPending || model.onboarding != nil)
+        }
+        CommandGroup(replacing: .help) {
+            Button("Welcome to \(Brand.productName)") {
+                showWindow()
+                model.startOnboarding()
+            }
+            .disabled(model.activeSheet != nil || model.legacyImportPending || model.onboarding != nil)
         }
     }
 

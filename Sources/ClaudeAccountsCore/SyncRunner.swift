@@ -655,6 +655,8 @@ private func runEnsureCLI(id: String, quiet: Bool, context: RunnerContext, outpu
         let copy = try findAccount(id, in: accounts)
         guard let dir = copy.cliConfigDir, !dir.isEmpty else { throw RunnerError.noCLIFolder(copy.id) }
         guard let main = accounts.first(where: \.isDefault) else { throw RunnerError.noDefaultAccount }
+        // The person chose not to share skills with this account, so none are linked back.
+        if copy.keepsOwnSkills == true { return 0 }
         let result = repairSkillLinks(copy: copy, main: main)
         if !quiet || result.linked > 0 || result.pruned > 0 {
             output.out("linked \(result.linked), pruned \(result.pruned), kept \(result.kept.count)")
