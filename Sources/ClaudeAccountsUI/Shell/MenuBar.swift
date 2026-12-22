@@ -100,7 +100,7 @@ public struct MenuBarPanel: View {
             footer
         }
         .frame(width: Self.width)
-        .containerBackground(.thinMaterial, for: .window)
+        .containerBackground(.regularMaterial, for: .window)
         .background { arrowKeys(spaces) }
         .onAppear {
             model.startMenuBarWatch()

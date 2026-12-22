@@ -34,7 +34,9 @@ version="$(tr -d '[:space:]' < "$repo/VERSION")"
 # Without a key (a bare swift run) the updater is not started at all.
 feed_url="https://github.com/Zawalid/Claudock/releases/latest/download/appcast.xml"
 sparkle_public_key="T25q/UOCDVX1Kdct9SlS54jbv0Sp+4zZCbvrqUa+j8Q="
-identity="${SIGN_IDENTITY:--}"
+# An ad hoc signature changes with every build, so macOS asks for folder access again each time. To keep one answer,
+# name a certificate for this checkout: git config claudock.signIdentity "Developer ID Application: ..."
+identity="${SIGN_IDENTITY:-$(git -C "$repo" config --get claudock.signIdentity || echo -)}"
 arch_flags=()
 [ "${UNIVERSAL:-0}" = 1 ] && arch_flags=(--arch arm64 --arch x86_64)
 build_dir="$repo/build"
