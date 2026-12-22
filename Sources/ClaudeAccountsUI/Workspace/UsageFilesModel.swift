@@ -52,9 +52,11 @@ final class UsageFilesModel {
         let home = dependencies.context.home
         let now = dependencies.now()
         let since = Calendar.current.date(byAdding: .day, value: -(RealUsage.window - 1), to: Calendar.current.startOfDay(for: now)) ?? now
+        // The limit numbers first: a first count of the transcripts can take a while, and they must not wait for it.
+        let plan = await Self.planReadings(accounts: accounts, home: home, now: now)
+        store.loadPlan(plan)
         let scan = await Self.scan(accounts: accounts, home: home, since: since, cache: cache)
         let ids = accounts.map(\.id)
-        let plan = await Self.planReadings(accounts: accounts, home: home, now: now)
         store.loadMeasured(
             RealUsage.days(from: scan.records, accounts: ids, now: now),
             events: RealUsage.events(from: scan.hits, accounts: ids),

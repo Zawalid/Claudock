@@ -91,7 +91,7 @@ public func readUsageFile(at url: URL) -> UsageFileRead {
     func date(_ text: String?) -> Date? { text.flatMap { formatter.date(from: $0) ?? plain.date(from: $0) } }
     var seen = Set<String>()
     var out = UsageFileRead()
-    for raw in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+    for raw in lineSlices(of: data) {
         // Most lines are people's messages and tool results: skip them without reading them.
         guard raw.count < 2_000_000 else { continue }
         let isError = raw.range(of: errorMarker) != nil

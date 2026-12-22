@@ -47,10 +47,9 @@ private func parseLine(_ line: Data) -> [String: Any]? {
 
 private func isoDate(_ value: Any?) -> Date? {
     guard let text = value as? String else { return nil }
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = fractional.date(from: text) { return date }
-    return ISO8601DateFormatter().date(from: text)
+    // Value styles, not `ISO8601DateFormatter`: making a formatter for every line took most of a scan.
+    if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) { return date }
+    return try? Date.ISO8601FormatStyle().parse(text)
 }
 
 /// The text a person wrote in a user line, or nil for tool results, commands and system notes.
@@ -68,9 +67,25 @@ private func humanText(_ message: [String: Any]) -> String? {
     return trimmed
 }
 
-private func lines(of data: Data) -> [Data] {
-    data.split(separator: 0x0A, omittingEmptySubsequences: true).map { Data($0) }
+/// The lines of a file, without the newlines and without the empty ones, as slices of it. `Data.split` walks a byte at
+/// a time through Foundation, which is far too slow for transcripts of hundreds of megabytes.
+func lineSlices(of data: Data) -> [Data] {
+    let ranges = data.withUnsafeBytes { buffer -> [Range<Int>] in
+        guard let base = buffer.baseAddress else { return [] }
+        var ranges: [Range<Int>] = []
+        var start = 0
+        while start < buffer.count {
+            let found = memchr(base + start, 0x0A, buffer.count - start)
+            let end = found.map { base.distance(to: UnsafeRawPointer($0)) } ?? buffer.count
+            if end > start { ranges.append(start..<end) }
+            start = end + 1
+        }
+        return ranges
+    }
+    return ranges.map { data[(data.startIndex + $0.lowerBound)..<(data.startIndex + $0.upperBound)] }
 }
+
+private func lines(of data: Data) -> [Data] { lineSlices(of: data).map { Data($0) } }
 
 /// Reads a whole transcript for its numbers. A line over 400 KB (a huge tool result) is counted by its type only.
 public func readTranscriptStats(at url: URL) -> TranscriptStats {
@@ -81,7 +96,7 @@ public func readTranscriptStats(at url: URL) -> TranscriptStats {
     var answers = Set<String>()
     // `git commit` calls by tool id, so one that failed can be taken back when its result is read.
     var commits = Set<String>()
-    for raw in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+    for raw in lineSlices(of: data) {
         let line = Data(raw)
         if line.count > 400_000 {
             let head = String(decoding: line.prefix(300), as: UTF8.self)
@@ -141,7 +156,7 @@ public func readTranscript(at url: URL, limit: Int = 400) -> [TranscriptEntry] {
         out.append(TranscriptEntry(role: .tools, text: tools.count > 6 ? shown + ", and \(tools.count - 6) more" : shown))
         tools = []
     }
-    for raw in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+    for raw in lineSlices(of: data) {
         let line = Data(raw)
         if line.count > 400_000 {
             flushTools()

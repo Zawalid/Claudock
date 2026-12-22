@@ -133,6 +133,11 @@ final class WatchStore {
 
     var hasUsage: Bool { !usageDays.isEmpty }
 
+    /// The limit numbers alone. They come from small files, so they show before the transcripts are counted.
+    func loadPlan(_ plan: [String: PlanReading]) {
+        if self.plan != plan { self.plan = plan }
+    }
+
     /// Replaces everything with what was counted from the transcripts.
     func loadMeasured(
         _ days: [UsageDay], events: [LimitEvent] = [], lastAnswer: [String: Date] = [:], shared: [[String]] = [], plan: [String: PlanReading] = [:]
