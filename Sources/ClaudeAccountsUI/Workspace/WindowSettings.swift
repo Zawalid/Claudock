@@ -33,6 +33,10 @@ final class WindowSettings {
     var showMenuBar: Bool = MenuBarPreference.isOn {
         didSet { UserDefaults.standard.set(showMenuBar, forKey: MenuBarPreference.key) }
     }
+    /// No window and no Dock icon at launch. Takes effect with the menu bar item on.
+    var startsQuietly: Bool = UserDefaults.standard.bool(forKey: QuietStartPreference.key) {
+        didSet { UserDefaults.standard.set(startsQuietly, forKey: QuietStartPreference.key) }
+    }
     /// A notification when an account is nearly full and when it has room again. Off until the user allows it.
     var limitAlerts: Bool = LimitAlertPreference.isOn {
         didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
@@ -114,6 +118,7 @@ final class WindowSettings {
         showCounts = true
         showMenuBar = true
         limitAlerts = false
+        startsQuietly = false
         openAt = "home"
         defaultAccount = ""
         readOnly = false

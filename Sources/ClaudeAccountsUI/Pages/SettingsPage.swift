@@ -173,6 +173,12 @@ private struct GeneralForm: View {
             SettingRow("Start at login", "Opens \(Brand.productName) when you log in to your Mac. Your Claude apps are not opened.", divider: false) {
                 switchView("Start at login", Binding(get: { atLogin }, set: { model.setStartsAtLogin($0); atLogin = model.startsAtLogin }))
             }
+            SettingRow("Start in the menu bar", settings.showMenuBar
+                ? "No window and no Dock icon when \(Brand.productName) starts. The Dock icon shows while a window is open."
+                : "Turn on Show in the menu bar first, under Appearance.") {
+                Toggle("Start in the menu bar", isOn: $settings.startsQuietly).toggleStyle(AccentSwitchStyle()).labelsHidden()
+                    .disabled(!settings.showMenuBar)
+            }
             SettingRow("Open at", "The page you see when the window opens.") {
                 choice("Open at", $settings.openAt, [("home", "Home"), ("sessions", "Sessions"), ("projects", "Projects"), ("last", "The last page I used")])
             }
@@ -226,6 +232,9 @@ private struct AppearanceForm: View {
                     get: { settings.limitAlerts },
                     set: { on in Task { await model.setLimitAlerts(on) } }
                 )).toggleStyle(AccentSwitchStyle()).labelsHidden()
+            }
+            SettingRow("Test notification", "See that notifications from \(Brand.productName) reach you.") {
+                Button("Send a test") { Task { await model.sendTestNotification() } }.buttonStyle(.line)
             }
         }
         Group("Sidebar") {

@@ -105,6 +105,42 @@ import ClaudeAccountsCore
     }
 
 
+    @Test func aTestNotificationIsPostedEvenWithAlertsOffAndSaysWhenMacOSRefuses() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let posted = Posted()
+        var allowed = box.dependencies()
+        allowed.notifier = LimitNotifier(authorize: { true }, post: { await posted.add($0) })
+        let model = AppModel(dependencies: allowed)
+        await model.sendTestNotification()
+        await model.sendTestNotification()
+        let alerts = await posted.alerts
+        #expect(alerts.map(\.title) == ["Notifications work", "Notifications work"])
+        #expect(Set(alerts.map(\.id)).count == 2)
+
+        var denied = box.dependencies()
+        denied.notifier = LimitNotifier(authorize: { false }, post: { await posted.add($0) })
+        let refused = AppModel(dependencies: denied)
+        await refused.sendTestNotification()
+        #expect(await posted.alerts.count == 2)
+        #expect(refused.toast?.hasPrefix("Allow notifications for") == true)
+    }
+
+    @Test func startingInTheMenuBarNeedsTheMenuBarItem() {
+        let keys = [QuietStartPreference.key, MenuBarPreference.key]
+        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, before) {
+                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+        }
+        UserDefaults.standard.set(true, forKey: QuietStartPreference.key)
+        UserDefaults.standard.set(true, forKey: MenuBarPreference.key)
+        #expect(QuietStartPreference.isOn)
+        UserDefaults.standard.set(false, forKey: MenuBarPreference.key)
+        #expect(!QuietStartPreference.isOn)
+    }
+
     @Test func aReadingThatCrossesTheLineIsPostedOnceAfterTheFirstLookOnly() async throws {
         let before = UserDefaults.standard.object(forKey: LimitAlertPreference.key)
         defer {

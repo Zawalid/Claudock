@@ -7,6 +7,13 @@ public enum MenuBarPreference {
     public static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 }
 
+/// Whether the app starts with no window and no Dock icon. Only with the menu bar item there: without it nothing would
+/// show that the app is running.
+public enum QuietStartPreference {
+    static let key = "startInMenuBar"
+    public static var isOn: Bool { UserDefaults.standard.bool(forKey: key) && MenuBarPreference.isOn }
+}
+
 /// The menu bar panel: where every account stands, which one to use now, and the last conversations.
 extension AppModel {
     /// One limit window of an account.
@@ -221,7 +228,28 @@ extension AppModel {
         await loadAccountFacts()
     }
 
+    /// What a launch with no window still has to do: read where the accounts stand and keep watching.
+    public func startWithoutWindow() async {
+        applyStoredTheme()
+        startMenuBarWatch()
+        await start()
+    }
+
     // MARK: Notifications
+
+    /// Shows a notification now, to see that they arrive. Asks macOS first when it has not been asked.
+    func sendTestNotification() async {
+        guard await dependencies.notifier.authorize() else {
+            notify("Allow notifications for \(Brand.productName) in System Settings, then try again.")
+            return
+        }
+        // A new id each time: one that repeats replaces the last without showing again.
+        await dependencies.notifier.post(LimitAlert(
+            id: "test-\(UUID().uuidString)", title: "Notifications work",
+            body: "\(Brand.productName) tells you here when an account is nearly full."
+        ))
+        notify("Sent. If nothing appeared, look at Focus and at System Settings, under Notifications.")
+    }
 
     /// Turns limit notifications on or off. Turning them on asks macOS first; when it says no, they stay off.
     func setLimitAlerts(_ on: Bool) async {

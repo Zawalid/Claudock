@@ -2,15 +2,29 @@ import AppKit
 import SwiftUI
 import ClaudeAccountsCore
 
+/// Lets the app delegate open the main window: only views are handed the action, and the menu bar item is the one view
+/// that is always there.
+@MainActor
+public enum MainWindow {
+    static var opener: (() -> Void)?
+
+    public static func open() {
+        opener?()
+        NSApplication.shared.activate()
+    }
+}
+
 /// The icon in the menu bar: the Claudock spark, one ray pulled out. That ray turns red while an account is at a limit.
 public struct MenuBarLabel: View {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     public init(model: AppModel) {
         self.model = model
     }
 
     public var body: some View {
+        let _ = MainWindow.opener = { [openWindow] in openWindow(id: "main") }
         let gauges = model.menuBarGauges
         let limit = model.menuBarShowsLimit
         Image(nsImage: MenuBarSpark.image(atLimit: limit, numbers: model.menuBarNumbers, look: model.workspace.settings.menuBar))
