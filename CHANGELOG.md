@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- All accounts shows each account's own limit percentages, writes a shared token total once instead of under every
+  account, and draws one line per row.
 - Settings has "Open conversations in": the Claude app (the default) or Terminal. A conversation no longer opens in
   Terminal by itself when the app cannot take it; the app says why.
 - A new menu bar panel on glass: swipe between a page across all accounts and one page per account, each with its

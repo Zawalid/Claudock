@@ -45,7 +45,8 @@ private struct Comparison: View {
     var body: some View {
         Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
-                Color.clear.frame(width: 168, height: 1)
+                Color.clear.frame(width: 168).frame(maxHeight: .infinity)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Tone.lineStrong).frame(height: 1) }
                 ForEach(summaries, id: \.id) { header($0) }
             }
             group("Conversations")
@@ -74,7 +75,21 @@ private struct Comparison: View {
                 Text(summary.isOpen ? "Now" : (model.extra(summary.id).minutesSinceUsed.map { Words.ago(minutes: $0) } ?? "No conversations yet")).font(.system(size: 13.5))
             }
             if model.workspace.watch.measured {
-                group("Usage, counted on this Mac")
+                let cards = model.planCards
+                let labels = cards.flatMap { $0.meters.map(\.label) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                // Claude's own numbers, read per account. These are the ones that tell the accounts apart.
+                group("Limits")
+                ForEach(labels, id: \.self) { label in
+                    row(label == "5 hours" ? "5-hour limit" : label == "Week" ? "Weekly limit" : label) { summary in
+                        let meter = cards.first { $0.id == summary.id }?.meters.first { $0.label == label }
+                        if let percent = meter?.percent {
+                            big("\(percent)% used", tone: percent >= 90 ? Tone.warn : Tone.text)
+                        } else {
+                            sub("Not read")
+                        }
+                        if let note = meter?.note, !note.isEmpty { sub(note.prefix(1).uppercased() + note.dropFirst()) }
+                    }
+                }
                 row("Right now") { summary in
                     if let out = model.workspace.watch.outNow(summary.id, now: model.now()) {
                         StatusLabel("Out of usage", mood: .red)
@@ -82,23 +97,19 @@ private struct Comparison: View {
                     } else if let hit = model.workspace.watch.sharedHit(summary.id, now: model.now()) {
                         StatusLabel("Limit reached", mood: .amber)
                         if let back = hit.resetsAt { sub(LimitsReal.back(back, now: model.now())) }
-                        sub("By one of the accounts counted together")
+                        sub("By one of the accounts that share a history")
                     } else {
                         Text("Not out").font(.system(size: 13.5))
                     }
                 }
-                row("Last 5 hours") { summary in
-                    let watch = model.workspace.watch
-                    let tokens = watch.counted(watch.group(of: summary.id)[0], hours: 5, now: model.now())
-                    Text(tokens > 0 ? UsageFormat.tokens(Double(tokens) / 1000) : "None").font(.system(size: 13.5).monospacedDigit())
-                    if watch.isShared(summary.id) { sub("Counted together") }
+                group("Tokens, counted on this Mac", note: sharedNote)
+                countedRow("Last 5 hours") { counted in
+                    let tokens = model.workspace.watch.counted(counted, hours: 5, now: model.now())
+                    return tokens > 0 ? UsageFormat.tokens(Double(tokens) / 1000) : "None"
                 }
-                row("Last 7 days") { summary in
-                    let watch = model.workspace.watch
-                    let counted = watch.group(of: summary.id)[0]
-                    let week = watch.usageDays.filter { $0.daysAgo < 7 }.reduce(0) { $0 + ($1.tokensK[counted] ?? 0) }
-                    Text(week > 0 ? Words.tokens(k: week) : "None").font(.system(size: 13.5).monospacedDigit())
-                    if watch.isShared(summary.id) { sub("Counted together") }
+                countedRow("Last 7 days") { counted in
+                    let week = model.workspace.watch.usageDays.filter { $0.daysAgo < 7 }.reduce(0) { $0 + ($1.tokensK[counted] ?? 0) }
+                    return week > 0 ? Words.tokens(k: week) : "None"
                 }
             }
             if model.libraryFiles.loaded {
@@ -192,27 +203,84 @@ private struct Comparison: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Tone.lineStrong).frame(height: 1) }
     }
 
-    private func group(_ title: String) -> some View {
+    private func group(_ title: String, note: String? = nil) -> some View {
         GridRow {
-            Text(title.uppercased()).tracking(0.5).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tone.faint)
-                .padding(.top, 26).padding(.bottom, 4)
-                .gridCellColumns(summaries.count + 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title.uppercased()).tracking(0.5).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tone.faint)
+                if let note { sub(note) }
+            }
+            .padding(.top, 26).padding(.bottom, 4)
+            .gridCellColumns(summaries.count + 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func row<Cell: View>(_ label: String, @ViewBuilder cell: @escaping (AccountSummary) -> Cell) -> some View {
         GridRow {
-            Text(label).font(.system(size: 13)).foregroundStyle(Tone.soft)
-                .padding(.vertical, 11).frame(width: 168, alignment: .leading)
-                .overlay(alignment: .bottom) { Rectangle().fill(Tone.line).frame(height: 1) }
+            rowLabel(label)
             ForEach(summaries, id: \.id) { summary in
-                VStack(alignment: .leading, spacing: 1) { cell(summary) }
-                    .padding(.vertical, 11).padding(.trailing, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Tone.line).frame(height: 1) }
+                box { cell(summary) }
             }
         }
+    }
+
+    /// Token counts come from the history on disk. Accounts that keep one history have one number between them, so it
+    /// is written once, across their columns. `value` is asked about the account the others are counted under.
+    private func countedRow(_ label: String, value: @escaping (String) -> String) -> some View {
+        GridRow {
+            rowLabel(label)
+            ForEach(runs, id: \.first) { run in
+                let group = model.workspace.watch.group(of: run[0])
+                box {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(value(group[0])).font(.system(size: 13.5).monospacedDigit())
+                        if run.count > 1 {
+                            sub(run.count == 2 ? "for both accounts" : "for \(run.count) accounts together")
+                        } else if group.count > 1 {
+                            sub("with \(names(group.filter { $0 != run[0] }))")
+                        }
+                    }
+                }
+                .gridCellColumns(run.count)
+            }
+        }
+    }
+
+    /// Why some totals are written once, or nil when every account has its own.
+    private var sharedNote: String? {
+        let groups = model.workspace.watch.shared.map { "\(names($0)) share conversations, so their tokens cannot be told apart." }
+        return groups.isEmpty ? nil : groups.joined(separator: " ")
+    }
+
+    /// Neighbouring columns counted as one.
+    private var runs: [[String]] {
+        summaries.map(\.id).reduce(into: []) { runs, id in
+            if let last = runs.last?.last, model.workspace.watch.group(of: id) == model.workspace.watch.group(of: last) {
+                runs[runs.count - 1].append(id)
+            } else {
+                runs.append([id])
+            }
+        }
+    }
+
+    private func names(_ ids: [String]) -> String {
+        let labels = ids.map { id in summaries.first { $0.id == id }?.label ?? id }
+        return labels.count > 1 ? labels.dropLast().joined(separator: ", ") + " and " + (labels.last ?? "") : labels.joined()
+    }
+
+    // Both kinds of cell take the height of their row, so the line under a row is one line.
+    private func rowLabel(_ label: String) -> some View {
+        Text(label).font(.system(size: 13)).foregroundStyle(Tone.soft)
+            .padding(.vertical, 11).frame(width: 168, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) { Rectangle().fill(Tone.line).frame(height: 1) }
+    }
+
+    private func box<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 1) { content() }
+            .padding(.vertical, 11).padding(.trailing, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .bottom) { Rectangle().fill(Tone.line).frame(height: 1) }
     }
 
     private func big(_ text: String, tone: Color = Tone.text) -> some View {
