@@ -17,6 +17,8 @@ final class WindowSettings {
         var readOnly: Bool = false
         /// Absent means the Claude app; optional so that a file written before this setting still reads.
         var sessionsIn: String?
+        /// Absent means the account in use; "off" means none; otherwise an account id.
+        var menuBarNumbers: String?
     }
 
     var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
@@ -42,6 +44,8 @@ final class WindowSettings {
     var readOnly = false { didSet { save(); changed?() } }
     /// Where conversations open: the Claude app unless Terminal is chosen.
     var sessionsIn = SessionHome.app { didSet { save() } }
+    /// Whose limit percentages are written next to the menu bar icon: empty for the account in use, "off" for none.
+    var menuBarNumbers = "" { didSet { save() } }
 
     /// Why the settings file could not be read or written.
     private(set) var problem: String?
@@ -52,7 +56,10 @@ final class WindowSettings {
     @ObservationIgnored var changed: (() -> Void)?
 
     var saved: Saved {
-        Saved(openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue)
+        Saved(
+            openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue,
+            menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers
+        )
     }
 
     func load(from url: URL) {
@@ -73,6 +80,7 @@ final class WindowSettings {
         defaultAccount = saved.defaultAccount
         readOnly = saved.readOnly
         sessionsIn = saved.sessionsIn.flatMap(SessionHome.init(rawValue:)) ?? .app
+        menuBarNumbers = saved.menuBarNumbers ?? ""
         isLoading = false
         changed?()
     }
@@ -105,5 +113,6 @@ final class WindowSettings {
         defaultAccount = ""
         readOnly = false
         sessionsIn = .app
+        menuBarNumbers = ""
     }
 }

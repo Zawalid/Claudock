@@ -12,6 +12,11 @@
 - A Skills view in the panel: switch your own skills and your plugins on or off for each account, without deleting
   anything. The change is backed up first, is refused while a Claude Code session is using that account's folder, and
   applies to new sessions.
+- The 5-hour and weekly percentages of the account in use beside the menu bar icon. Settings, under Appearance, picks
+  another account or none.
+- Right-click a session in the panel to resume it in either account or in Terminal, or to show its folder. When the
+  account at hand is nearly full and another has room, the panel says so and offers it.
+- "Full on Thursday at this pace": an estimate of when the week fills, from the last days of readings.
 - The menu bar icon is the Claudock spark, with one ray red while an account is at a limit.
 - Limit numbers show as soon as the app starts, and counting the transcripts is several times faster.
 - A welcome on first launch that sets up your second account: its name, what its command shares, sign-in, bringing

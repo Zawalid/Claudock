@@ -122,3 +122,81 @@ extension AppModel {
         _ = await (library, plugins)
     }
 }
+
+/// The numbers beside the icon, and carrying a conversation on in another account.
+extension AppModel {
+    struct MenuBarNumbers: Equatable {
+        var account: String
+        /// Nil when that limit has no number.
+        var five: Int?
+        var week: Int?
+    }
+
+    /// Nil when Settings says none, or nothing is known of the account.
+    var menuBarNumbers: MenuBarNumbers? {
+        let choice = workspace.settings.menuBarNumbers
+        guard choice != "off" else { return nil }
+        let cards = planCards.filter { card in card.meters.prefix(2).contains { $0.percent != nil } }
+        let picked: PlanCard?
+        if account(id: choice) != nil {
+            picked = cards.first { $0.id == choice }
+        } else {
+            let open = cards.filter { status[$0.id]?.desktopRunning == true }
+            picked = (open.isEmpty ? cards : open).min { ($0.room ?? 100) < ($1.room ?? 100) }
+        }
+        return picked.map { MenuBarNumbers(account: $0.account.label, five: $0.meters.first?.percent, week: $0.meters.dropFirst().first?.percent) }
+    }
+
+    /// One "Resume in" item of a session's menu.
+    struct ResumeChoice: Identifiable, Equatable {
+        var id: String
+        var title: String
+        var possible: Bool
+    }
+
+    /// The Claude app of each account, for a session's menu.
+    func resumeChoices(_ session: WorkSession) -> [ResumeChoice] {
+        accounts.map { account in
+            let possible = desktopBlockedReason(session, in: account.id) == nil
+            let setup = !possible && legacyImportPending && !isClaudeRunning(account.id)
+            return ResumeChoice(id: account.id, title: "Resume in \(account.label)" + (setup ? " (finish setup first)" : ""), possible: possible)
+        }
+    }
+
+    /// The account whose Terminal command would carry it on, the asked one first. Nil when none can.
+    func terminalTarget(_ session: WorkSession, preferred: String?) -> String? {
+        ([preferred, session.account].compactMap { $0 } + accounts.map(\.id)).first { resumeBlockedReason(session, in: $0) == nil }
+    }
+
+    /// The panel's advice when the account a session would open in is nearly full and another has room.
+    struct MenuBarMove: Equatable {
+        var session: WorkSession
+        var from: String
+        var to: String
+        var words: String
+        /// False while the setup still has to be finished before the other account can be opened.
+        var possible: Bool
+    }
+
+    /// For the newest session, as pressed on the page of `preferred`.
+    func menuBarMove(preferred: String?) -> MenuBarMove? {
+        guard let session = menuBarRecent.first else { return nil }
+        let from = menuBarTarget(session, preferred: preferred) ?? preferred ?? session.account
+        let cards = planCards
+        guard let current = cards.first(where: { $0.id == from }), let room = current.room, room <= 10,
+              let other = cards.filter({ $0.id != from }).max(by: { ($0.room ?? 0) < ($1.room ?? 0) }),
+              let otherRoom = other.room, otherRoom >= 30
+        else { return nil }
+        let blocked = opensSessionsInTerminal ? resumeBlockedReason(session, in: other.id) : desktopBlockedReason(session, in: other.id)
+        // Advice that nothing can act on is left out.
+        guard blocked == nil || legacyImportPending else { return nil }
+        let five = current.meters.first?.percent ?? 0
+        let week = current.meters.dropFirst().first?.percent ?? 0
+        let window = week >= five ? "week" : "5 hours"
+        return MenuBarMove(
+            session: session, from: from, to: other.id,
+            words: "\(current.account.label) has \(room)% of its \(window) left. \(other.account.label) has \(otherRoom)%.",
+            possible: blocked == nil
+        )
+    }
+}

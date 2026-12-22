@@ -44,6 +44,21 @@ import Testing
         #expect(reading.week == .init(percent: 5))
     }
 
+    @Test func aWeekThatKeepsRisingSaysWhenItWouldBeFull() throws {
+        let day = 24 * 60
+        // Ten points a day over two days, with thirty left.
+        let rising = try file([(2 * day, "o", ["sd": 50]), (day, "o", ["sd": 62]), (0, "o", ["sd": 70])])
+        let full = try #require(PlanUsageFile.reading(from: rising, now: now)?.weekFullBy)
+        #expect(abs(full.timeIntervalSince(now) - 3 * 86_400) < 1)
+
+        // A few hours are not a habit, and neither is a week that hardly moves.
+        #expect(PlanUsageFile.reading(from: try file([(300, "o", ["sd": 50]), (0, "o", ["sd": 70])]), now: now)?.weekFullBy == nil)
+        #expect(PlanUsageFile.reading(from: try file([(2 * day, "o", ["sd": 50]), (0, "o", ["sd": 52])]), now: now)?.weekFullBy == nil)
+        // The week starts over tomorrow, before it would be full.
+        let ending = try file([(6 * day + 60, "o", ["sd": 90]), (6 * day, "o", ["sd": 0]), (2 * day, "o", ["sd": 50]), (0, "o", ["sd": 70])])
+        #expect(PlanUsageFile.reading(from: ending, now: now)?.weekFullBy == nil)
+    }
+
     @Test func numbersOfWindowsThatAreOverAreLeftOut() throws {
         let day = 24 * 60
         let old = try #require(PlanUsageFile.reading(from: try file([(8 * day, "o", ["fh": 50, "sd": 50])]), now: now))

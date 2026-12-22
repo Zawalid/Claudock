@@ -191,7 +191,7 @@ struct MenuBarLimitsCard: View {
                 if card.meters.count > 1 {
                     let week = card.meters[1]
                     MenuBarLimit(name: "Week", percent: week.percent, color: color, pace: space.weekPace,
-                                 leading: space.weekPace?.words ?? left(week),
+                                 leading: space.weekForecast ?? space.weekPace?.words ?? left(week),
                                  trailing: week.endsAt != nil ? week.note : space.stale ? "" : space.read ?? "")
                 }
                 if card.meters.count > 2 {

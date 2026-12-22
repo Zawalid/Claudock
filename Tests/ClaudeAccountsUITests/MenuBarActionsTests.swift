@@ -55,4 +55,64 @@ private final class Quits: @unchecked Sendable {
         #expect(readSkillsOff(for: cli.beta, home: box.home).isEmpty)
         #expect(model.menuBarSwitches(.skill, of: ["alpha", "beta"], matching: "one").first?.onIn == ["beta"])
     }
+
+    /// Alpha is open and nearly out of its week; Beta is closed, can be opened, and has room.
+    private func nearlyFull(_ box: UIBox) async throws -> AppModel {
+        let cli = try box.writeCLIFolders()
+        let id = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        try FileManager.default.createDirectory(at: cli.main.appendingPathComponent("projects/p"), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: cli.main.appendingPathComponent("projects/p/\(id).jsonl"))
+        try UIBox.writeJSON(
+            ["sessionId": "local_a", "cliSessionId": id, "cwd": box.home.path, "title": "Fix the cart", "isArchived": false, "lastActivityAt": 1_800_000_000_000],
+            to: box.alphaSessions.appendingPathComponent("local_a.json")
+        )
+        let now = box.dependencies().now()
+        for (folder, week) in [(box.alphaData, 94.0), (box.betaData, 42.0)] {
+            try UIBox.writeJSON(
+                ["version": 2, "samples": [["t": (now.timeIntervalSince1970 - 180) * 1000, "org": "o", "u": ["fh": 1, "sd": week]]]],
+                to: folder.appendingPathComponent("plan-usage-history.json")
+            )
+        }
+        try FileManager.default.createDirectory(
+            at: box.applications.appendingPathComponent(try LauncherNaming.bundleName(label: "Beta")), withIntermediateDirectories: true
+        )
+        var deps = box.dependencies(
+            lister: ProbeLister([box.processLine(for: box.alpha, pid: 7)]),
+            launcherLocator: LauncherLocator(applicationsFolder: box.applications, needsRepair: { _ in false })
+        )
+        deps.desktop = DesktopLinker(installed: { _ in true }, openOnly: { _, _ in }, send: { _, _ in }, isReady: { _ in true }, activate: { _ in })
+        let model = AppModel(dependencies: deps)
+        await model.refresh()
+        await model.usageFiles.reload()
+        model.sessionFiles.defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)") ?? .standard
+        await model.sessionFiles.reload()
+        return model
+    }
+
+    @Test func theNumbersByTheIconFollowTheSetting() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let model = try await nearlyFull(box)
+        // The open one, though the other has more room.
+        #expect(model.menuBarNumbers == .init(account: "Alpha", five: 1, week: 94))
+        model.workspace.settings.menuBarNumbers = "beta"
+        #expect(model.menuBarNumbers == .init(account: "Beta", five: 1, week: 42))
+        model.workspace.settings.menuBarNumbers = "off"
+        #expect(model.menuBarNumbers == nil)
+    }
+
+    @Test func aNearlyFullAccountOffersTheOtherOne() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let model = try await nearlyFull(box)
+        let move = try #require(model.menuBarMove(preferred: "alpha"))
+        #expect(move.from == "alpha" && move.to == "beta" && move.possible)
+        #expect(move.words == "Alpha has 6% of its week left. Beta has 58%.")
+        // Already going to the one with room: nothing to say.
+        #expect(model.menuBarMove(preferred: "beta") == nil)
+
+        let session = try #require(model.menuBarRecent.first)
+        #expect(model.resumeChoices(session).map(\.title) == ["Resume in Alpha", "Resume in Beta"])
+        #expect(model.resumeChoices(session).map(\.possible) == [true, true])
+    }
 }

@@ -23,6 +23,9 @@ public struct PlanReading: Equatable, Sendable {
     public var week: Window?
     public var weekOpus: Window?
     public var weekSonnet: Window?
+    /// When the week would be full if it went on filling as it has over the last days. An estimate; nil when there is
+    /// not enough to make one, or when the week ends first.
+    public var weekFullBy: Date?
 
     public init(takenAt: Date, fiveHour: Window? = nil, week: Window? = nil, weekOpus: Window? = nil, weekSonnet: Window? = nil) {
         self.takenAt = takenAt
@@ -96,6 +99,7 @@ public enum PlanUsageFile {
             reading.week = window("sd")
             reading.weekOpus = window("so")
             reading.weekSonnet = window("sn")
+            if reading.week != nil, let full = fullBy(in: samples, weekEnd: weekEnd), full > now { reading.weekFullBy = full }
         }
         return reading
     }
@@ -112,6 +116,26 @@ public enum PlanUsageFile {
             }
         }
         return nil
+    }
+
+    /// Carries the week's average rise over the last three days forward. It needs a day of samples since the week last
+    /// started over, so that one busy hour is not taken for a habit.
+    private static func fullBy(in samples: [Sample], weekEnd: Date?) -> Date? {
+        guard let newest = samples.last, let latest = newest.u["sd"], latest < 100 else { return nil }
+        var first = (date: newest.date, percent: latest)
+        for sample in samples.reversed() {
+            guard newest.date.timeIntervalSince(sample.date) <= 3 * 86_400 else { break }
+            guard let percent = sample.u["sd"] else { continue }
+            // Higher than what came after it: that was the week before.
+            if percent > first.percent + 2 { break }
+            first = (sample.date, percent)
+        }
+        let span = newest.date.timeIntervalSince(first.date)
+        let rise = latest - first.percent
+        guard span >= 86_400, rise >= 3 else { return nil }
+        let full = newest.date.addingTimeInterval((100 - latest) / rise * span)
+        if let weekEnd, full >= weekEnd { return nil }
+        return full.timeIntervalSince(newest.date) <= weekLength ? full : nil
     }
 
     /// The last time the number went down, which is when the week started over.

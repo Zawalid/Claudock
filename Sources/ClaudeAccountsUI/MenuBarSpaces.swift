@@ -17,6 +17,8 @@ extension AppModel {
         var card: PlanCard
         var fivePace: Pace?
         var weekPace: Pace?
+        /// "Full on Thursday at this pace", when the week is heading there.
+        var weekForecast: String?
         /// "read 5 min ago", or nil without a reading.
         var read: String?
         /// The numbers are old enough that the page says how to get new ones.
@@ -66,10 +68,20 @@ extension AppModel {
             card: card,
             fivePace: Self.pace(five, length: 5 * 3600, reading: reading, now: now),
             weekPace: Self.pace(week, length: 7 * 86_400, reading: reading, now: now),
+            weekForecast: (week?.percent ?? 100) < 100 ? reading?.weekFullBy.flatMap { Self.forecast($0, now: now) } : nil,
             read: age.map { $0 < 2 ? "read just now" : $0 < 60 ? "read \($0) min ago" : "read \(Words.until($0)) ago" },
             stale: (age ?? 0) >= 30,
             isEmpty: card.alert == nil && five?.percent == nil && week?.percent == nil
         )
+    }
+
+    /// "Full on Thursday at this pace". Nil once that time has passed.
+    nonisolated static func forecast(_ full: Date, now: Date, calendar: Calendar = .current) -> String? {
+        guard full > now else { return nil }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: full)).day ?? 0
+        let day = days == 0 ? "today" : days == 1 ? "tomorrow" : days >= 7 ? "in a week"
+            : "on " + full.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide))
+        return "Full \(day) at this pace"
     }
 
     private nonisolated static func pace(_ meter: PlanMeter?, length: TimeInterval, reading: PlanReading?, now: Date) -> Pace? {

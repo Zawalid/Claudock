@@ -39,7 +39,24 @@ private struct MenuBarSessionCard: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help("Resume in \(model.accountLabel(target)), used \(age) ago")
+        .help("Resume in \(model.accountLabel(target)), used \(age) ago. Right-click for more.")
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder private var menu: some View {
+        ForEach(model.resumeChoices(session)) { choice in
+            Button(choice.title) { model.resumeInDesktop(session, in: choice.id) }
+                .disabled(!choice.possible)
+        }
+        let terminal = model.terminalTarget(session, preferred: preferred)
+        Button("Resume in Terminal") {
+            if let terminal { model.resume(session, in: terminal) }
+        }
+        .disabled(terminal == nil)
+        if let folder = model.folder(of: session) {
+            Divider()
+            Button("Show folder in Finder") { model.reveal(path: model.resolvedPath(folder)) }
+        }
     }
 
     private var project: Text {
@@ -69,6 +86,7 @@ private struct MenuBarSessions: View {
     var count = 3
     let colors: [String: Color]
     let showAll: () -> Void
+    let showWindow: () -> Void
 
     var body: some View {
         let sessions = Array(model.menuBarRecent.prefix(count))
@@ -85,8 +103,42 @@ private struct MenuBarSessions: View {
                         page: page, color: colors[session.project] ?? MenuBarInk.dim, newest: index == 0
                     )
                 }
+                if let move = model.menuBarMove(preferred: preferred) {
+                    MenuBarMoveCard(model: model, move: move, showWindow: showWindow)
+                }
             }
         }
+    }
+}
+
+/// Said when the account at hand is nearly full: the other one, and the way there.
+private struct MenuBarMoveCard: View {
+    let model: AppModel
+    let move: AppModel.MenuBarMove
+    let showWindow: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(move.words).font(.system(size: 11)).foregroundStyle(MenuBarInk.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                if move.possible {
+                    model.resumeFromMenuBar(move.session, preferred: move.to)
+                } else {
+                    showWindow()
+                }
+            } label: {
+                Text(move.possible ? "Resume in \(model.accountLabel(move.to))" : "Finish setup")
+                    .font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+                    .padding(.horizontal, 9).frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(0.1)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(move.possible ? "Carries on \(move.session.title)" : "\(model.accountLabel(move.to)) cannot be opened from here until the setup is finished")
+        }
+        .menuBarCard(vertical: 8)
     }
 }
 
@@ -208,7 +260,9 @@ struct MenuBarAccountPage: View {
         VStack(alignment: .leading, spacing: 10) {
             MenuBarAccountHead(model: model, card: card, showWindow: showWindow)
             MenuBarLimitsCard(space: space)
-            MenuBarSessions(model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations)
+            MenuBarSessions(
+                model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations, showWindow: showWindow
+            )
             if model.sessionFiles.loaded, let stats, !stats.projects.isEmpty {
                 MenuBarProjects(stats: stats, colors: colors)
             }
@@ -232,7 +286,7 @@ struct MenuBarOverviewPage: View {
             }
             MenuBarSessions(
                 model: model, preferred: best?.accountId, page: nil, count: 2,
-                colors: projectColors(model, model.menuBarStats(model.countedIds)), showAll: showConversations
+                colors: projectColors(model, model.menuBarStats(model.countedIds)), showAll: showConversations, showWindow: showWindow
             )
         }
     }
