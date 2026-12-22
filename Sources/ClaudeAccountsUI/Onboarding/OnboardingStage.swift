@@ -68,7 +68,9 @@ struct OnboardingStage: View {
             ForEach(["File", "Edit", "View", "Window"], id: \.self) { Text($0) }
             Spacer(minLength: 8)
             if app.showsMenuBarItem, flow.step.rawValue >= OnboardingModel.Step.preferences.rawValue {
-                Image(systemName: "person.2.fill")
+                // The real icon: a gauge per account.
+                Image(nsImage: MenuBarGaugeImage.make([MenuBarGauge(label: "", used: 55), MenuBarGauge(label: "", used: 15)]))
+                    .renderingMode(.template)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 4).fill(flow.step == .preferences ? Tone.chosen : .clear))

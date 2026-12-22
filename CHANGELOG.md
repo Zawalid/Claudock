@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A new menu bar panel: swipe between a page across all accounts and one page per account, each with what is left in
+  words, the 5 hour window as a chart with where the pace ends up, the week day by day and your last conversations.
+- The menu bar icon is a small gauge per account, red when nearly full.
+- Limit numbers show as soon as the app starts, and counting the transcripts is several times faster.
 - A welcome on first launch that sets up your second account: its name, what its command shares, sign-in, bringing
   conversations over and the settings worth choosing once. Open it again from the Help menu.
 
