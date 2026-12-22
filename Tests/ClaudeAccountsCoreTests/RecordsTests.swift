@@ -61,7 +61,7 @@ private func single(_ overrides: [String: Any]) throws -> SessionRecord {
 }
 
 @Suite struct RecordsTests {
-    @Test func readsFieldsAndKeepsRaw() throws {
+    @Test func readsFieldsAndIgnoresTheRest() throws {
         let temp = try TempDir()
         defer { temp.cleanup() }
         let dict = recordDict(id: "a", overrides: [
@@ -85,9 +85,6 @@ private func single(_ overrides: [String: Any]) throws -> SessionRecord {
         #expect(record.worktreePath == "/wt")
         #expect(record.spawnedFromSessionId == "local_p")
         #expect(record.lastActivityAt == 1_700_000_000_000)
-        #expect(record.raw["model"] as? String == "kept-untouched")
-        #expect(record.raw["extra"] != nil)
-        #expect(record.raw.count == dict.count)
     }
 
     @Test func optionalFieldsDefaultWhenAbsent() throws {

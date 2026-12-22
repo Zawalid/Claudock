@@ -133,4 +133,28 @@ struct TranscriptReadingTests {
         let full = scanTerminalSessions(accounts: [main], home: folder, recorded: [], cache: cache)
         #expect(full.first?.stats?.partial == false && full.first?.stats?.tokens == 10)
     }
+
+    @Test func tokenNumbersComeBackAsTheyWereSaved() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try write(answered("m1", tokens: 10) + answered("", tokens: 3) + answered("m2", tokens: 5))
+        let file = folder.appendingPathComponent("usage.plist")
+        let first = UsageScanCache(file: file)
+        let read = try usage(first)
+        first.save()
+        let next = UsageScanCache(file: file)
+        #expect(next.count == 1)
+        #expect(try usage(next) == read)
+        #expect(read == [10, 3, 5])
+    }
+
+    @Test func aRecordIsParsedAgainOnlyWhenItsFileChanged() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let record = folder.appendingPathComponent("local_a.json")
+        try Data(#"{"sessionId":"local_a","cliSessionId":"c1","title":"Old"}"#.utf8).write(to: record)
+        #expect(readRecords(in: folder).records.map(\.title) == ["Old"])
+        try Data(#"{"sessionId":"local_a","cliSessionId":"c1","title":"New name"}"#.utf8).write(to: record)
+        #expect(readRecords(in: folder).records.map(\.title) == ["New name"])
+        try Data("broken".utf8).write(to: record)
+        #expect(readRecords(in: folder).skipped.map(\.reason) == ["not valid JSON"])
+    }
 }

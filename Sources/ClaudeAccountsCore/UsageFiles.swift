@@ -9,7 +9,7 @@ import Foundation
 // read back from the cache are left out, so a long conversation is not counted again with every message.
 
 /// One answer in a transcript.
-public struct UsageEntry: Equatable, Sendable, Codable {
+public struct UsageEntry: Equatable, Sendable {
     /// The id of the answer; Claude Code writes one line per block of an answer, all with this id.
     public var messageId: String
     /// Seconds since the epoch.
@@ -41,15 +41,16 @@ public final class UsageScanCache: @unchecked Sendable {
         var mark: Data
         /// What the finished lines hold.
         var finished: UsageFileRead
-        /// The same with an unfinished last line.
-        var read: UsageFileRead
+        /// The same with an unfinished last line, when there is one.
+        var whole: UsageFileRead?
+        var read: UsageFileRead { whole ?? finished }
     }
 
     private let kept: Kept<Item>
 
     /// - Parameter file: where the numbers are kept between launches; nil keeps them in memory only.
     public init(file: URL? = nil) {
-        kept = Kept(file: file, version: 1)
+        kept = Kept(file: file, version: 2)
     }
 
     /// The number of files held.
@@ -69,7 +70,7 @@ public final class UsageScanCache: @unchecked Sendable {
         let result = readUsage(at: url, from: offset, into: &finished)
         let item = Item(
             size: size, modified: modified, offset: result.offset, mark: tailMark(of: url, before: result.offset),
-            finished: finished, read: result.read
+            finished: finished, whole: result.read == finished ? nil : result.read
         )
         kept[key] = item
         return result.read
@@ -86,6 +87,49 @@ public func readUsageEntries(at url: URL) -> [UsageEntry] { readUsageFile(at: ur
 public struct UsageFileRead: Equatable, Sendable, Codable {
     public var entries: [UsageEntry] = []
     public var hits: [LimitMessage] = []
+
+    public init() {}
+
+    // Written as three blocks and not one dictionary per answer: there are hundreds of thousands, read at every launch.
+    private enum CodingKeys: String, CodingKey { case ids, models, numbers, hits }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hits = try values.decode([LimitMessage].self, forKey: .hits)
+        let models = try values.decode([String].self, forKey: .models)
+        let ids = try values.decode(String.self, forKey: .ids).split(separator: "\n", omittingEmptySubsequences: false)
+        let numbers = try values.decode(Data.self, forKey: .numbers)
+        guard numbers.count.isMultiple(of: 24), numbers.count == 0 || numbers.count / 24 == ids.count else {
+            throw DecodingError.dataCorruptedError(forKey: .numbers, in: values, debugDescription: "Numbers and ids differ")
+        }
+        entries = try numbers.withUnsafeBytes { buffer in
+            try (0..<buffer.count / 24).map { index in
+                func number(_ at: Int) -> Int { Int(buffer.loadUnaligned(fromByteOffset: index * 24 + at * 8, as: Int64.self)) }
+                let model = number(2)
+                guard models.indices.contains(model) else {
+                    throw DecodingError.dataCorruptedError(forKey: .models, in: values, debugDescription: "No such model")
+                }
+                return UsageEntry(messageId: String(ids[index]), time: number(0), model: models[model], tokens: number(1))
+            }
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var models: [String: Int] = [:]
+        var numbers = Data(capacity: entries.count * 24)
+        for entry in entries {
+            let model = models[entry.model] ?? models.count
+            models[entry.model] = model
+            for number in [entry.time, entry.tokens, model] {
+                withUnsafeBytes(of: Int64(number)) { numbers.append(contentsOf: $0) }
+            }
+        }
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(hits, forKey: .hits)
+        try values.encode(models.sorted { $0.value < $1.value }.map(\.key), forKey: .models)
+        try values.encode(entries.map(\.messageId).joined(separator: "\n"), forKey: .ids)
+        try values.encode(numbers, forKey: .numbers)
+    }
 }
 
 /// A time a usage limit was reached, as the conversation log says it.

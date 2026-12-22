@@ -124,19 +124,16 @@ private func checkSessions(in orgDirs: [URL], report: inout GuardReport) {
     var sessionProblems: [String] = []
     for file in recordFiles {
         let name = file.lastPathComponent
-        guard
-            let data = try? Data(contentsOf: file),
-            let object = try? JSONSerialization.jsonObject(with: data),
-            let record = object as? [String: Any]
-        else {
+        let record = recordFile(at: file)
+        guard record.isObject else {
             unreadable.append(name)
             continue
         }
         readable += 1
-        if !nonEmptyString(record["sessionId"]) {
+        if !record.hasSessionId {
             sessionProblems.append("Session record \(name) has no sessionId.")
         }
-        if !nonEmptyString(record["cliSessionId"]) {
+        if !record.hasCliSessionId {
             sessionProblems.append("Session record \(name) has no cliSessionId.")
         }
     }

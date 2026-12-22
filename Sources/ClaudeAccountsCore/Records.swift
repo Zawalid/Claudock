@@ -2,9 +2,9 @@ import Foundation
 
 /// One Desktop session index record (`local_<uuid>.json`).
 ///
-/// Only the fields the sync logic needs are lifted out. `raw` keeps the whole parsed object so
-/// writes can copy the record with every other key untouched.
-public struct SessionRecord {
+/// Only the fields the sync logic needs are lifted out. A write reads the file again, so it copies the record with
+/// every other key untouched.
+public struct SessionRecord: Sendable {
     /// File name inside the org folder, for example `local_abc.json`.
     public let fileName: String
     /// `local_...` id of the Desktop session.
@@ -22,8 +22,6 @@ public struct SessionRecord {
     public let spawnedFromSessionId: String?
     /// Milliseconds since the epoch, 0 when absent.
     public let lastActivityAt: Int
-    /// The whole parsed record.
-    public let raw: [String: Any]
 
     public init(
         fileName: String,
@@ -35,8 +33,7 @@ public struct SessionRecord {
         envScopeId: String?,
         worktreePath: String?,
         spawnedFromSessionId: String?,
-        lastActivityAt: Int,
-        raw: [String: Any]
+        lastActivityAt: Int
     ) {
         self.fileName = fileName
         self.sessionId = sessionId
@@ -48,7 +45,6 @@ public struct SessionRecord {
         self.worktreePath = worktreePath
         self.spawnedFromSessionId = spawnedFromSessionId
         self.lastActivityAt = lastActivityAt
-        self.raw = raw
     }
 }
 
@@ -74,43 +70,59 @@ public func readRecords(
     var records: [SessionRecord] = []
     var skipped: [(file: String, reason: String)] = []
     for file in files {
-        let name = file.lastPathComponent
-        guard let data = try? Data(contentsOf: file) else {
-            skipped.append((name, "could not read file"))
-            continue
-        }
-        guard let object = try? JSONSerialization.jsonObject(with: data) else {
-            skipped.append((name, "not valid JSON"))
-            continue
-        }
-        guard let raw = object as? [String: Any] else {
-            skipped.append((name, "JSON is not an object"))
-            continue
-        }
-        guard let sessionId = nonEmptyString(raw["sessionId"]) else {
-            skipped.append((name, "missing sessionId"))
-            continue
-        }
-        guard let cliSessionId = nonEmptyString(raw["cliSessionId"]) else {
-            skipped.append((name, "missing cliSessionId"))
-            continue
-        }
-        let spawnedFrom = raw["spawnedFrom"] as? [String: Any]
-        records.append(SessionRecord(
-            fileName: name,
-            sessionId: sessionId,
-            cliSessionId: cliSessionId,
-            cwd: (raw["cwd"] as? String) ?? "",
-            title: raw["title"] as? String,
-            isArchived: (raw["isArchived"] as? Bool) ?? false,
-            envScopeId: envScope(raw["envScopeId"]),
-            worktreePath: nonEmptyString(raw["worktreePath"]),
-            spawnedFromSessionId: nonEmptyString(spawnedFrom?["sessionId"]),
-            lastActivityAt: (raw["lastActivityAt"] as? NSNumber)?.intValue ?? 0,
-            raw: raw
-        ))
+        let found = recordFile(at: file)
+        if let record = found.record { records.append(record) } else { skipped.append((file.lastPathComponent, found.skipped)) }
     }
     return (records, skipped)
+}
+
+/// What one record file holds. The app looks at every record several times in one pass, and there are thousands of
+/// them, so each is parsed once and remembered while the file stays the same one.
+struct RecordFile: Sendable {
+    var record: SessionRecord?
+    /// Why there is no record.
+    var skipped = ""
+    /// The file is a JSON object, and which of the two ids it names.
+    var isObject = false
+    var hasSessionId = false
+    var hasCliSessionId = false
+}
+
+private let recordFiles = Remembered<RecordFile>()
+
+func recordFile(at url: URL) -> RecordFile {
+    recordFiles.value(for: url.path) { autoreleasepool { parseRecord(at: url) } }
+}
+
+private func parseRecord(at url: URL) -> RecordFile {
+    guard let data = try? Data(contentsOf: url) else { return RecordFile(skipped: "could not read file") }
+    guard let object = try? JSONSerialization.jsonObject(with: data) else { return RecordFile(skipped: "not valid JSON") }
+    guard let raw = object as? [String: Any] else { return RecordFile(skipped: "JSON is not an object") }
+    var found = RecordFile(isObject: true)
+    found.hasSessionId = nonEmptyString(raw["sessionId"]) != nil
+    found.hasCliSessionId = nonEmptyString(raw["cliSessionId"]) != nil
+    guard let sessionId = nonEmptyString(raw["sessionId"]) else {
+        found.skipped = "missing sessionId"
+        return found
+    }
+    guard let cliSessionId = nonEmptyString(raw["cliSessionId"]) else {
+        found.skipped = "missing cliSessionId"
+        return found
+    }
+    let spawnedFrom = raw["spawnedFrom"] as? [String: Any]
+    found.record = SessionRecord(
+        fileName: url.lastPathComponent,
+        sessionId: sessionId,
+        cliSessionId: cliSessionId,
+        cwd: (raw["cwd"] as? String) ?? "",
+        title: raw["title"] as? String,
+        isArchived: (raw["isArchived"] as? Bool) ?? false,
+        envScopeId: envScope(raw["envScopeId"]),
+        worktreePath: nonEmptyString(raw["worktreePath"]),
+        spawnedFromSessionId: nonEmptyString(spawnedFrom?["sessionId"]),
+        lastActivityAt: (raw["lastActivityAt"] as? NSNumber)?.intValue ?? 0
+    )
+    return found
 }
 
 /// The record's environment scope. Absent or JSON null reads as nil (local); a value that is present but not a
@@ -139,15 +151,19 @@ public struct EligibilityContext: Sendable {
     /// `<home>/.claude/projects/*/<cliSessionId>.jsonl`.
     public static func live(home: URL = Paths.home) -> EligibilityContext {
         let projects = home.appendingPathComponent(".claude/projects", isDirectory: true)
+        // Listed once and again when something is added or removed: it is asked for every record there is.
+        let listed = Remembered<[URL]>()
         return EligibilityContext(
             transcriptExists: { cliSessionId in
                 // The id becomes a file name, so refuse anything that could leave the project folder.
                 guard !cliSessionId.isEmpty, !cliSessionId.contains("/") else { return false }
-                let folders = (try? FileManager.default.contentsOfDirectory(
-                    at: projects,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                )) ?? []
+                let folders = listed.value(for: projects.resolvingSymlinksInPath().path) {
+                    (try? FileManager.default.contentsOfDirectory(
+                        at: projects,
+                        includingPropertiesForKeys: nil,
+                        options: [.skipsHiddenFiles]
+                    )) ?? []
+                }
                 return folders.contains {
                     FileManager.default.fileExists(
                         atPath: $0.appendingPathComponent("\(cliSessionId).jsonl").path
@@ -199,4 +215,29 @@ public func wantedSet(_ all: [SessionRecord], _ context: EligibilityContext) -> 
         }
     }
     return wanted
+}
+
+/// Values worked out from a file or folder, kept while it is the same one, unchanged: same place on disk, size and time.
+final class Remembered<Value: Sendable>: @unchecked Sendable {
+    private struct Mark: Equatable {
+        var node: UInt64
+        var size: Int64
+        var seconds: Int
+        var nanoseconds: Int
+    }
+
+    private let lock = NSLock()
+    private var values: [String: (mark: Mark, value: Value)] = [:]
+
+    func value(for path: String, make: () -> Value) -> Value {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return make() }
+        let mark = Mark(
+            node: info.st_ino, size: info.st_size, seconds: info.st_mtimespec.tv_sec, nanoseconds: info.st_mtimespec.tv_nsec
+        )
+        if let held = lock.withLock({ values[path] }), held.mark == mark { return held.value }
+        let value = make()
+        lock.withLock { values[path] = (mark, value) }
+        return value
+    }
 }

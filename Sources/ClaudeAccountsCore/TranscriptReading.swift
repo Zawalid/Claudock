@@ -89,7 +89,7 @@ private final class Counter: @unchecked Sendable {
 /// What was read from each file, by its path, kept in memory and between launches. It is read from disk on first use. A
 /// file another version wrote, or a damaged one, counts as empty: everything in it can be read again from the transcripts.
 final class Kept<Item: Codable & Sendable>: @unchecked Sendable {
-    private struct Saved: Codable {
+    private struct Contents: Codable {
         var version: Int
         var items: [String: Item]
     }
@@ -100,6 +100,10 @@ final class Kept<Item: Codable & Sendable>: @unchecked Sendable {
     private var items: [String: Item] = [:]
     private var opened = false
     private var changed = false
+    private var saved: Date?
+
+    /// Saved results are only a head start: what a file gained since is read from where they stop.
+    private static var between: TimeInterval { 300 }
 
     init(file: URL?, version: Int) {
         self.file = file
@@ -117,23 +121,24 @@ final class Kept<Item: Codable & Sendable>: @unchecked Sendable {
         guard !opened else { return }
         opened = true
         guard let file, let data = try? Data(contentsOf: file),
-              let saved = try? PropertyListDecoder().decode(Saved.self, from: data), saved.version == version
+              let contents = try? PropertyListDecoder().decode(Contents.self, from: data), contents.version == version
         else { return }
-        items = saved.items
+        items = contents.items
     }
 
-    /// Writes when something changed. For this user alone: it holds the first line of each conversation. Entries of
+    /// Writes when something changed, at most every few minutes. For this user alone: it holds the first line of each conversation. Entries of
     /// files that are gone are left out.
     func save() {
         guard let file, let held = lock.withLock({ () -> [String: Item]? in
-            guard changed else { return nil }
+            guard changed, saved.map({ Date().timeIntervalSince($0) >= Self.between }) ?? true else { return nil }
             changed = false
+            saved = Date()
             return items
         }) else { return }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let saved = Saved(version: version, items: held.filter { FileManager.default.fileExists(atPath: $0.key) })
-        guard let data = try? encoder.encode(saved) else { return }
+        let contents = Contents(version: version, items: held.filter { FileManager.default.fileExists(atPath: $0.key) })
+        guard let data = try? encoder.encode(contents) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard (try? data.write(to: file, options: .atomic)) != nil else { return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
