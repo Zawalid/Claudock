@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 - A new menu bar panel on glass: swipe between a page across all accounts and one page per account, each with its
-  limits, the running 5 hour window with where the pace ends up, the week day by day and your last conversations.
+  limits and how they stand against an even pace, tokens today, over 7 days and per day, the projects the week went
+  to and your last conversations.
 - The menu bar icon is the Claudock spark, with one ray red while an account is at a limit.
 - Limit numbers show as soon as the app starts, and counting the transcripts is several times faster.
 - A welcome on first launch that sets up your second account: its name, what its command shares, sign-in, bringing

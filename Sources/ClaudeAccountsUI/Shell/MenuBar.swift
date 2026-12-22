@@ -58,8 +58,8 @@ enum MenuBarSpark {
 /// What the menu bar icon opens, on the system's glass: a page across all accounts, then one per account, side by side.
 /// Swipe between them, use the arrow keys, or press a name at the top.
 public struct MenuBarPanel: View {
-    static let width: CGFloat = 320
-    static let tallest: CGFloat = 540
+    static let width: CGFloat = 330
+    static var tallest: CGFloat { min(660, (NSScreen.main?.visibleFrame.height ?? 800) - 110) }
     /// The page across all accounts.
     static let overview = ""
 
@@ -195,15 +195,15 @@ public struct MenuBarPanel: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 2) {
-            Button("Open \(Brand.productName)", action: showWindow)
-                .buttonStyle(MenuBarPillStyle())
-            Spacer(minLength: 8)
+        HStack(spacing: 6) {
+            MenuBarTextButton(title: "Open \(Brand.productName)", action: showWindow)
             MenuBarIconButton(symbol: "arrow.clockwise", name: "Refresh now") { Task { await model.refreshForMenuBar(panelOpened: true) } }
-            MenuBarIconButton(symbol: "gearshape", name: "Settings") { model.selection = .settings; showWindow() }
-            MenuBarIconButton(symbol: "power", name: "Quit \(Brand.productName)") { NSApplication.shared.terminate(nil) }
+            Spacer(minLength: 8)
+            MenuBarTextButton(title: "Settings") { model.selection = .settings; showWindow() }
+            Spacer(minLength: 8)
+            MenuBarTextButton(title: "Quit") { NSApplication.shared.terminate(nil) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, 6)
     }
 
     private func showConversations() {
@@ -238,6 +238,25 @@ struct MenuBarPillStyle: ButtonStyle {
                 .contentShape(Capsule())
                 .onHover { hovered = $0 }
         }
+    }
+}
+
+private struct MenuBarTextButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(hovered ? .primary : .secondary)
+                .padding(.horizontal, 4)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 

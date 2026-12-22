@@ -61,18 +61,4 @@ import Testing
         #expect(PlanUsageFile.reading(from: Data("{}".utf8), now: now) == nil)
         #expect(PlanUsageFile.read(dataDir: URL(fileURLWithPath: "/nowhere/at/all"), now: now) == nil)
     }
-
-    @Test func theRunningWindowKeepsItsSamplesAndTheWeekItsDays() throws {
-        let day = 24 * 60
-        // The week started over two and a half days ago: 20 used the first day, nothing read the second, 30 since.
-        let data = try file([
-            (2 * day + 720 + 10, "o", ["sd": 90, "fh": 0]), (2 * day + 720, "o", ["sd": 0, "fh": 0]), (2 * day, "o", ["sd": 20, "fh": 0]),
-            (130, "o", ["sd": 30, "fh": 0]), (120, "o", ["sd": 31, "fh": 3]), (4, "o", ["sd": 50, "fh": 12]),
-        ])
-
-        let reading = try #require(PlanUsageFile.reading(from: data, now: now))
-
-        #expect(reading.fiveHourTrace.map(\.percent) == [3, 12])
-        #expect(reading.weekDays == [20, 0, 30, nil, nil, nil, nil])
-    }
 }

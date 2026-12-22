@@ -1,62 +1,54 @@
 import Foundation
 import ClaudeAccountsCore
 
-/// What the menu bar panel says about each account. Works only from the plan cards
-/// and the readings, so everything here can be checked with a fixed time.
+/// What the menu bar panel says about each account. Works from the plan cards, the readings and the counted tokens,
+/// so everything here can be checked with a fixed time.
 extension AppModel {
-    /// What one account can still do, in words.
-    struct Verdict: Equatable {
-        var headline: String
-        var detail: String
-        var bad = false
-    }
-
-    /// The 5 hour window that is running: what was used, and where this pace ends up.
-    struct WindowChart: Equatable {
-        /// `x` runs from 0, when the window started, to 1, when it starts over.
-        struct Point: Equatable {
-            var x: Double
-            var percent: Double
-        }
-
-        var startsAt: Date
-        var endsAt: Date
-        var points: [Point]
-        /// The newest number.
-        var percent: Int
-        /// Where the line goes from the newest point if the pace stays: the reset, or the moment the window is full.
-        /// Nil when the number is old or too new to say.
-        var projection: Point?
-        var fills: Bool { (projection?.percent ?? 0) >= 100 && percent < 100 }
-    }
-
-    struct WeekStrip: Equatable {
-        struct Day: Identifiable, Equatable {
-            var id: Int
-            /// "Thu".
-            var name: String
-            /// Height of the bar, 0 to 1. Nil for a day still ahead.
-            var fill: Double?
-            /// Percent of the week's limit used that day.
-            var used: Double?
-            var isToday: Bool
-        }
-
-        var percent: Int
-        /// "42% for 1 d 15 h".
-        var left: String
-        /// Empty when the days are not known.
-        var days: [Day]
+    /// Where a limit stands against using it evenly over its whole window.
+    struct Pace: Equatable {
+        /// Percent that would be used by now at an even pace.
+        var expected: Double
+        /// Percent under that pace; negative when over it.
+        var reserve: Int
+        var words: String { reserve > 3 ? "\(reserve)% in reserve" : reserve < -3 ? "\(-reserve)% ahead of pace" : "On pace" }
     }
 
     struct MenuBarSpace: Identifiable, Equatable {
         var card: PlanCard
-        var verdict: Verdict
-        /// Nothing is known of this account: the page says how to get numbers.
+        var fivePace: Pace?
+        var weekPace: Pace?
+        /// "read 5 min ago", or nil without a reading.
+        var read: String?
+        /// The numbers are old enough that the page says how to get new ones.
+        var stale: Bool
+        /// Nothing is known of this account's limits.
         var isEmpty: Bool
-        var chart: WindowChart?
-        var week: WeekStrip?
         var id: String { card.id }
+    }
+
+    /// Tokens and conversations of one account, or of several added up.
+    struct MenuBarStats: Equatable {
+        struct Day: Identifiable, Equatable {
+            var id: Int
+            var date: Date
+            var tokensK: Int
+        }
+
+        struct Project: Identifiable, Equatable {
+            var name: String
+            var percent: Int
+            var id: String { name }
+        }
+
+        var today: Int
+        var week: Int
+        /// Conversations that used tokens in the last 7 days.
+        var conversations: Int
+        /// The last 14 days, oldest first.
+        var days: [Day]
+        /// Where the last 7 days went: the largest three, and the rest as "Other".
+        var projects: [Project]
+        var busiest: Int { days.map(\.tokensK).max() ?? 0 }
     }
 
     var menuBarSpaces: [MenuBarSpace] {
@@ -67,101 +59,65 @@ extension AppModel {
     private func space(for card: PlanCard, reading: PlanReading?, now: Date) -> MenuBarSpace {
         let five = card.meters.first
         let week = card.meters.count > 1 ? card.meters[1] : nil
-        let chart = Self.chart(five, reading: reading, now: now)
-        let verdict = Self.verdict(card: card, five: five, week: week, chart: chart, now: now)
+        let age = reading.map { max(0, Int(now.timeIntervalSince($0.takenAt) / 60)) }
         return MenuBarSpace(
-            card: card, verdict: verdict,
-            isEmpty: card.alert == nil && five?.percent == nil && week?.percent == nil,
-            chart: chart, week: Self.strip(week, reading: reading, now: now)
+            card: card,
+            fivePace: Self.pace(five, length: 5 * 3600, reading: reading, now: now),
+            weekPace: Self.pace(week, length: 7 * 86_400, reading: reading, now: now),
+            read: age.map { $0 < 2 ? "read just now" : $0 < 60 ? "read \($0) min ago" : "read \(Words.until($0)) ago" },
+            stale: (age ?? 0) >= 30,
+            isEmpty: card.alert == nil && five?.percent == nil && week?.percent == nil
         )
     }
 
-    private nonisolated static func chart(_ meter: PlanMeter?, reading: PlanReading?, now: Date) -> WindowChart? {
-        guard let reading, let percent = meter?.percent, let end = meter?.endsAt, end > now else { return nil }
-        let length = 5.0 * 3600
-        let start = end.addingTimeInterval(-length)
-        func x(_ date: Date) -> Double { min(1, max(0, date.timeIntervalSince(start) / length)) }
-        var points = [WindowChart.Point(x: 0, percent: 0)]
-        points += reading.fiveHourTrace.filter { $0.date >= start }.map { .init(x: x($0.date), percent: min(100, $0.percent)) }
-        // A limit message is newer and more exact than the last sample.
-        if Double(percent) > (points.last?.percent ?? 0) {
-            points.append(.init(x: x(percent >= 100 ? min(now, end) : reading.takenAt), percent: Double(percent)))
-        }
-        var chart = WindowChart(startsAt: start, endsAt: end, points: points, percent: percent)
-        let elapsed = reading.takenAt.timeIntervalSince(start)
-        // An old number says nothing about the pace now, and a few minutes are not a pace.
-        if percent > 0, percent < 100, elapsed >= 20 * 60, now.timeIntervalSince(reading.takenAt) < 30 * 60 {
-            let rate = Double(percent) / elapsed
-            let full = reading.takenAt.addingTimeInterval((100 - Double(percent)) / rate)
-            if full < end {
-                chart.projection = .init(x: x(max(full, now)), percent: 100)
-            } else {
-                chart.projection = .init(x: 1, percent: Double(percent) + rate * end.timeIntervalSince(reading.takenAt))
-            }
-        }
-        return chart
+    private nonisolated static func pace(_ meter: PlanMeter?, length: TimeInterval, reading: PlanReading?, now: Date) -> Pace? {
+        guard let reading, now.timeIntervalSince(reading.takenAt) < 30 * 60,
+              let percent = meter?.percent, percent < 100, let end = meter?.endsAt, end > now else { return nil }
+        let elapsed = reading.takenAt.timeIntervalSince(end.addingTimeInterval(-length))
+        // The first stretch of a window is too short to be a pace.
+        guard elapsed >= length / 15, elapsed <= length else { return nil }
+        let expected = elapsed / length * 100
+        return Pace(expected: expected, reserve: Int((expected - Double(percent)).rounded()))
     }
 
-    private nonisolated static func verdict(card: PlanCard, five: PlanMeter?, week: PlanMeter?, chart: WindowChart?, now: Date) -> Verdict {
-        func left(_ date: Date) -> String { Words.until(max(0, Int(date.timeIntervalSince(now) / 60))) }
-        if let percent = week?.percent, percent >= 100 {
-            guard let end = week?.endsAt else { return Verdict(headline: "Week is used up", detail: "When it starts over was not seen", bad: true) }
-            return Verdict(headline: "Back \(clock(end, now: now))", detail: "Out of the week's limit for \(left(end)) more", bad: true)
-        }
-        if let percent = five?.percent, percent >= 100 {
-            guard let end = five?.endsAt else { return Verdict(headline: "Out of usage", detail: "When it starts over was not seen", bad: true) }
-            return Verdict(headline: "Back at \(clock(end, now: now))", detail: "Out of the 5 hour limit for \(left(end)) more", bad: true)
-        }
-        if let alert = card.alert { return Verdict(headline: "Out of usage", detail: alert, bad: true) }
-        if let percent = week?.percent, percent >= 90 {
-            let detail = week?.endsAt.map { "The week starts over in \(left($0))" } ?? "When the week starts over was not seen"
-            return Verdict(headline: "\(100 - percent)% of the week left", detail: detail, bad: true)
-        }
-        if let percent = five?.percent {
-            if let chart, chart.fills, let projection = chart.projection {
-                let full = chart.startsAt.addingTimeInterval(projection.x * 5 * 3600)
-                if full <= now.addingTimeInterval(60) { return Verdict(headline: "About to fill up", detail: "\(percent)% used, starts over in \(left(chart.endsAt))", bad: true) }
-                let early = Words.until(max(0, Int(chart.endsAt.timeIntervalSince(full) / 60)))
-                return Verdict(headline: "Full in about \(left(full))", detail: "At this pace, \(early) before it starts over", bad: true)
-            }
-            if percent == 0 { return Verdict(headline: "Fresh and unused", detail: "The 5 hour limit starts with your next message") }
-            guard let end = five?.endsAt else { return Verdict(headline: "\(100 - percent)% of 5 hours left", detail: "When it starts over was not seen") }
-            // Without a recent number there is no pace to judge, only what is left.
-            let headline = chart?.projection == nil ? "\(100 - percent)% of 5 hours left" : "Lasts until it resets"
-            return Verdict(headline: headline, detail: "\(percent)% used, starts over in about \(left(end))")
-        }
-        if let percent = week?.percent {
-            return Verdict(headline: "\(100 - percent)% of the week left", detail: "No recent 5 hour reading")
-        }
-        return Verdict(headline: "No reading yet", detail: "")
-    }
-
-    /// "18:32", or "Thu, 09:00" for another day.
-    nonisolated static func clock(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let english = Locale(identifier: "en_GB")
-        let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(english))
-        guard !calendar.isDate(date, inSameDayAs: now) else { return time }
-        return "\(date.formatted(.dateTime.weekday(.abbreviated).locale(english))), \(time)"
-    }
-
-    private nonisolated static func strip(_ meter: PlanMeter?, reading: PlanReading?, now: Date) -> WeekStrip? {
-        guard let meter, let percent = meter.percent else { return nil }
-        let end = meter.endsAt.flatMap { $0 > now ? $0 : nil }
-        let left = end.map { "\(max(0, 100 - percent))% for \(Words.until(max(0, Int($0.timeIntervalSince(now) / 60))))" } ?? "\(max(0, 100 - percent))% left"
-        var days: [WeekStrip.Day] = []
-        if let end, let used = reading?.weekDays, used.count == 7 {
-            let start = end.addingTimeInterval(-7 * 86_400)
-            let top = used.compactMap { $0 }.max() ?? 0
-            let today = Int(now.timeIntervalSince(start) / 86_400)
-            days = used.enumerated().map { index, value in
-                let date = start.addingTimeInterval(Double(index) * 86_400)
-                let name = date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_GB")))
-                // The tallest day stands as high as the week's own number, so the strip also shows how full the week is.
-                let fill = value.map { top > 0 ? $0 / top * min(1, Double(percent) / 100) : 0 }
-                return WeekStrip.Day(id: index, name: name, fill: fill, used: value, isToday: index == today)
+    /// Nil until the transcripts have been counted once. `ids` are counted ids, so shared conversations are added once.
+    func menuBarStats(_ ids: [String]) -> MenuBarStats? {
+        let watch = workspace.watch
+        guard watch.measured else { return nil }
+        let lastWeek = watch.usageDays.filter { $0.daysAgo < 7 }
+        var conversations = Set<String>()
+        var perSession: [String: Int] = [:]
+        for day in lastWeek {
+            for id in ids {
+                conversations.formUnion(day.conversationIds[id] ?? [])
+                perSession.merge(day.sessionTokens[id] ?? [:], uniquingKeysWith: +)
             }
         }
-        return WeekStrip(percent: percent, left: left, days: days)
+        return MenuBarStats(
+            today: lastWeek.filter { $0.daysAgo == 0 }.reduce(0) { $0 + $1.tokens(ids) },
+            week: lastWeek.reduce(0) { $0 + $1.tokens(ids) },
+            conversations: conversations.count,
+            days: watch.usageDays.filter { $0.daysAgo < 14 }.sorted { $0.daysAgo > $1.daysAgo }
+                .map { .init(id: $0.daysAgo, date: $0.date, tokensK: $0.tokens(ids)) },
+            projects: projects(perSession)
+        )
+    }
+
+    private func projects(_ perSession: [String: Int]) -> [MenuBarStats.Project] {
+        var names: [String: String] = [:]
+        for session in workspace.sessions.sessions where !session.cliId.isEmpty && !session.project.isEmpty {
+            names[session.cliId] = session.project
+        }
+        var totals: [String: Int] = [:]
+        for (session, tokens) in perSession { totals[names[session] ?? "", default: 0] += tokens }
+        let sum = totals.values.reduce(0, +)
+        guard sum > 0 else { return [] }
+        let named = totals.filter { !$0.key.isEmpty }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3)
+        let rest = sum - named.reduce(0) { $0 + $1.value }
+        return (named.map { ($0.key, $0.value) } + [("Other", rest)]).compactMap { name, tokens in
+            let percent = Int((Double(tokens) / Double(sum) * 100).rounded())
+            return percent > 0 ? MenuBarStats.Project(name: name, percent: percent) : nil
+        }
     }
 
     /// How full each account is, in order: the tighter of its two limits. Nil when unknown. The icon says it aloud.
