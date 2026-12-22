@@ -46,7 +46,7 @@ extension AppModel {
         var conversations: Int
         /// The last 14 days, oldest first.
         var days: [Day]
-        /// Where the last 7 days went: the largest three, and the rest as "Other".
+        /// Where the last 7 days went: the three folders with the most, as shares of everything counted.
         var projects: [Project]
         var busiest: Int { days.map(\.tokensK).max() ?? 0 }
     }
@@ -113,8 +113,7 @@ extension AppModel {
         let sum = totals.values.reduce(0, +)
         guard sum > 0 else { return [] }
         let named = totals.filter { !$0.key.isEmpty }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3)
-        let rest = sum - named.reduce(0) { $0 + $1.value }
-        return (named.map { ($0.key, $0.value) } + [("Other", rest)]).compactMap { name, tokens in
+        return named.compactMap { name, tokens in
             let percent = Int((Double(tokens) / Double(sum) * 100).rounded())
             return percent > 0 ? MenuBarStats.Project(name: name, percent: percent) : nil
         }

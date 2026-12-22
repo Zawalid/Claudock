@@ -194,7 +194,10 @@ extension AppModel {
             await refreshRunning()
         }
         guard panelOpened else {
-            await usageFiles.reload(maxAge: 30)
+            // The conversations are read ahead too: the first read takes a while, and the panel should open with them.
+            async let usage: Void = usageFiles.reload(maxAge: 30)
+            if showsMenuBarItem { await sessionFiles.reload(maxAge: 300) }
+            await usage
             return
         }
         // Side by side: the conversations must not wait for the transcripts to be counted.

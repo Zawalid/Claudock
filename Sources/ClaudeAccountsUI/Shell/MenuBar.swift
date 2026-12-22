@@ -81,7 +81,7 @@ public struct MenuBarPanel: View {
         VStack(spacing: 0) {
             if spaces.isEmpty {
                 Text(model.loadState == .loading ? "Reading your accounts" : "No accounts to show. Open \(Brand.productName) to set up.")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(MenuBarInk.dim)
                     .multilineTextAlignment(.center)
                     .padding(20)
                     .frame(width: Self.width)
@@ -91,15 +91,17 @@ public struct MenuBarPanel: View {
             }
             // What the window would say in its banner, for when it is closed.
             if let note = model.toast {
-                Text(note).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text(note).font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.bottom, 8)
             }
-            Divider()
+            MenuBarRule()
             footer
         }
         .frame(width: Self.width)
+        .foregroundStyle(MenuBarInk.text)
+        .background(MenuBarInk.glass)
         .containerBackground(.regularMaterial, for: .window)
         .background { arrowKeys(spaces) }
         .onAppear {
@@ -111,10 +113,10 @@ public struct MenuBarPanel: View {
     /// The pages by name, with a marker that moves with the finger.
     private func tabs(_ spaces: [AppModel.MenuBarSpace]) -> some View {
         let names = [(Self.overview, "All")] + spaces.map { ($0.id, $0.card.account.label) }
-        let each = (Self.width - 28 - 4) / CGFloat(min(names.count, 4))
+        let each = (Self.width - 24 - 4) / CGFloat(min(names.count, 4))
         return ScrollView(.horizontal) {
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.primary.opacity(0.12))
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(MenuBarInk.text.opacity(0.17))
                     .frame(width: each, height: 22)
                     .offset(x: min(max(progress, 0), CGFloat(names.count - 1)) * each)
                 HStack(spacing: 0) {
@@ -134,8 +136,8 @@ public struct MenuBarPanel: View {
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(0.06)))
-        .padding(.horizontal, 14).padding(.top, 12)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(MenuBarInk.text.opacity(0.07)))
+        .padding(.horizontal, 12).padding(.top, 10)
     }
 
     private func pages(_ spaces: [AppModel.MenuBarSpace]) -> some View {
@@ -197,7 +199,6 @@ public struct MenuBarPanel: View {
     private var footer: some View {
         HStack(spacing: 6) {
             MenuBarTextButton(title: "Open \(Brand.productName)", action: showWindow)
-            MenuBarIconButton(symbol: "arrow.clockwise", name: "Refresh now") { Task { await model.refreshForMenuBar(panelOpened: true) } }
             Spacer(minLength: 8)
             MenuBarTextButton(title: "Settings") { model.selection = .settings; showWindow() }
             Spacer(minLength: 8)
@@ -231,9 +232,9 @@ struct MenuBarPillStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 11.5, weight: .medium))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: 22)
-                .background(Capsule().fill(.primary.opacity(configuration.isPressed ? 0.2 : hovered && enabled ? 0.15 : 0.09)))
+                .background(Capsule().fill(MenuBarInk.text.opacity(configuration.isPressed ? 0.24 : hovered && enabled ? 0.18 : 0.12)))
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Capsule())
                 .onHover { hovered = $0 }
@@ -250,34 +251,12 @@ private struct MenuBarTextButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 11.5))
-                .foregroundStyle(hovered ? .primary : .secondary)
+                .foregroundStyle(hovered ? MenuBarInk.text : MenuBarInk.dim)
                 .padding(.horizontal, 4)
                 .frame(height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-    }
-}
-
-private struct MenuBarIconButton: View {
-    let symbol: String
-    let name: String
-    let run: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: run) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(hovered ? .primary : .secondary)
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.primary.opacity(hovered ? 0.1 : 0)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(name)
-        .accessibilityLabel(name)
     }
 }

@@ -69,8 +69,8 @@ import ClaudeAccountsCore
         let alpha = try #require(model.menuBarStats(["alpha"]))
         #expect(alpha.today == 30 && alpha.week == 90 && alpha.conversations == 2)
         #expect(alpha.days.count == 14 && alpha.days.last?.id == 0 && alpha.busiest == 90)
-        // No session is known, so everything is "Other".
-        #expect(alpha.projects == [AppModel.MenuBarStats.Project(name: "Other", percent: 100)])
+        // No conversation is known, so no folder can be named.
+        #expect(alpha.projects.isEmpty)
         #expect(model.menuBarStats(["alpha", "beta"])?.week == 125)
     }
 }
