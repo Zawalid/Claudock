@@ -2,9 +2,9 @@
 
     blender -b --factory-startup -P scripts/render-app-icon.py -- assets/AppIcon.png [size] [samples]
 
-A plate of brushed aluminium with a C-shaped dock milled into it: two accounts seated in the channel, and the one in
-use lifted out at the mouth. The plate fills the macOS icon grid (824 of 1024 units); the drop shadow under it is
-added by scripts/make-app-icon.swift.
+A spark of glazed ceramic rods seated in a cream plate, one of them pulled out: the account you are switching to. The
+colours stand for the accounts. The spark is our own shape, not Anthropic's mark. The plate fills the macOS icon grid
+(824 of 1024 units); the drop shadow under it is added by scripts/make-app-icon.swift.
 """
 import math
 import sys
@@ -18,7 +18,7 @@ OUT = args[0]
 SIZE = int(args[1]) if len(args) > 1 else 1024
 SAMPLES = int(args[2]) if len(args) > 2 else 512
 
-DECK, CHANNEL, TEAL, AMBER, CORAL = 0xD5DAE3, 0x172845, 0x21B5A8, 0xF4B942, 0xFF6A47
+PLATE, CLAY, TEAL, AMBER = 0xEFE7DB, 0xD9704A, 0x17A08F, 0xF0AE2E
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -123,45 +123,39 @@ def squircle(half=4.12, power=5.0, count=320):
     return points
 
 
-def arc_band(x, y, radius, width, start, end, count=72, cap=18):
-    """A thick arc from `start` to `end` (degrees, anticlockwise) with round ends."""
-    start, end, half = math.radians(start), math.radians(end), width / 2
-    steps = [start + (end - start) * i / count for i in range(count + 1)]
-    points = [(x + (radius + half) * math.cos(a), y + (radius + half) * math.sin(a)) for a in steps]
-    ex, ey = x + radius * math.cos(end), y + radius * math.sin(end)
-    points += [(ex + half * math.cos(end + math.pi * i / cap), ey + half * math.sin(end + math.pi * i / cap))
-               for i in range(1, cap)]
-    points += [(x + (radius - half) * math.cos(a), y + (radius - half) * math.sin(a)) for a in reversed(steps)]
-    sx, sy = x + radius * math.cos(start), y + radius * math.sin(start)
-    points += [(sx + half * math.cos(start + math.pi + math.pi * i / cap),
-                sy + half * math.sin(start + math.pi + math.pi * i / cap)) for i in range(1, cap)]
+def rod(angle, start, end, width, cap=24):
+    """A straight rod with round ends, pointing away from the middle at `angle` degrees."""
+    a, half = math.radians(angle), width / 2
+    ux, uy = math.cos(a), math.sin(a)
+    points = []
+    for centre, turn in ((end - half, -math.pi / 2), (start + half, math.pi / 2)):
+        for i in range(cap + 1):
+            t = turn + math.pi * i / cap
+            points.append((ux * centre + half * (math.cos(t) * ux - math.sin(t) * uy),
+                           uy * centre + half * (math.cos(t) * uy + math.sin(t) * ux)))
     return points
 
 
-deck = material("deck", DECK, metal=0.85, rough=0.36, bump=0.20, scale=70, brushed=True, aniso=0.4)
-floor = material("channel", CHANNEL, metal=0.35, rough=0.46, bump=0.25, scale=55)
+face = material("plate", PLATE, rough=0.52, bump=0.3, scale=45)
+clay = material("clay", CLAY, rough=0.19, coat=0.8)
+teal = material("teal", TEAL, rough=0.19, coat=0.8)
+amber = material("amber", AMBER, rough=0.19, coat=0.8)
 
-plate = prism("plate", squircle(), -0.9, 0.0, deck, 0.16, 10)
-cut(plate, prism("channel", arc_band(-0.12, 0.0, 2.34, 1.56, 36, 324), -0.46, 0.5, floor, 0.12, 6, hard=False))
-cut(plate, prism("seat", circle(2.16, 0.0, 1.14), -0.34, 0.5, floor, 0.08, 6, hard=False))
-# A fine break on the milled rim. It comes after the cuts and stays narrower than the outline's steps, so it is smooth.
+plate = prism("plate", squircle(), -0.9, 0.0, face, 0.16, 10)
+# Eight rays, counted from the top and going left. Two belong to a second account; the last is the third, pulled out.
+for ray in range(8):
+    angle = ray * 45 + 90
+    out = ray == 7
+    length = 3.12 if ray % 2 == 0 or out else 2.55
+    cut(plate, prism("seat", rod(angle, 0.54, length + 0.07, 0.90), -0.20, 0.5, face, 0.05, 4, hard=False))
+    paint = teal if out else (amber if ray in (3, 4) else clay)
+    start, end = (1.36, 3.66) if out else (0.60, length)
+    prism("ray", rod(angle, start, end, 0.78), 0.40 if out else -0.20, 1.26 if out else 0.50, paint, 0.33, 16)
+
+# A fine break on the cut edges. It comes after the cuts and stays narrower than the outline's steps, so it is smooth.
 rim = plate.modifiers.new("rim", "BEVEL")
 rim.width, rim.segments, rim.limit_method, rim.angle_limit = 0.025, 3, "ANGLE", math.radians(40)
 rim.harden_normals = False
-
-
-def puck(x, y, radius, bottom, top, color):
-    paint = material("puck", color, rough=0.18, coat=0.8)
-    prism("puck", circle(x, y, radius), bottom, top, paint, min(radius * 0.34, (top - bottom) * 0.48), 16)
-
-
-def seat(degrees):
-    return (-0.12 + 2.34 * math.cos(math.radians(degrees)), 2.34 * math.sin(math.radians(degrees)))
-
-
-puck(*seat(126), 0.72, -0.44, 0.34, TEAL)
-puck(*seat(234), 0.72, -0.44, 0.34, AMBER)
-puck(2.16, 0.0, 1.00, 0.55, 1.55, CORAL)
 
 # Straight down with a slight lean, so the sides of things show.
 view = bpy.data.cameras.new("camera")

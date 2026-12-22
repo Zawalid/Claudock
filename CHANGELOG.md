@@ -2,8 +2,6 @@
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-22
-
 First release.
 
 - Several Claude desktop accounts side by side, each with its own app and Terminal command.
