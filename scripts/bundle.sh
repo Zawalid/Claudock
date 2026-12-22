@@ -9,7 +9,7 @@
 #                  for notarization). Unset signs ad hoc, which is enough to run the app on the Mac that built it.
 #   UNIVERSAL=1    build for Apple silicon and Intel; without it, for this Mac only.
 #
-# Steps: release build (swift build -c release), the icon (scripts/make-app-icon.swift, compiled into build/), the
+# Steps: release build (swift build -c release), the icon (assets/AppIcon.png through scripts/make-app-icon.swift, compiled into build/), the
 # bundle assembled in a new folder under build/, everything inside it signed first and the bundle last (no --deep
 # signing), then `codesign --verify --deep --strict`. A previous "build/Claudock.app" is moved aside to
 # build/.old-<stamp> and that one folder is removed afterwards. Nothing outside the repository is touched.
@@ -86,10 +86,10 @@ for product in "$executable" claude-accounts ClaudeLauncher; do
   [ -x "$products/$product" ] || fail "missing release product $products/$product"
 done
 
-echo "drawing the icon..."
+echo "making the icon..."
 mkdir -p "$build_dir/.tools"
 swiftc -O "$repo/scripts/make-app-icon.swift" -o "$build_dir/.tools/make-app-icon"
-"$build_dir/.tools/make-app-icon" "$build_dir/AppIcon.icns" > /dev/null
+"$build_dir/.tools/make-app-icon" "$repo/assets/AppIcon.png" "$build_dir/AppIcon.icns" > /dev/null
 
 echo "assembling..."
 mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Helpers" "$staging/Contents/Resources" "$staging/Contents/Frameworks"

@@ -1,5 +1,7 @@
 # Claudock
 
+<img src="assets/AppIcon.png" width="140" alt="Claudock icon">
+
 A native Mac app for running several Claude desktop accounts side by side. It keeps their Claude Code conversations and sidebar layout in step, gives each extra account its own app and Terminal command, shows how close each one is to its limits, and lets you pick a conversation up in whichever account has room.
 
 Claudock is not made by, endorsed by or affiliated with Anthropic. Claude is Anthropic's product and name.
