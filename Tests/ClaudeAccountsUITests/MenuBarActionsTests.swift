@@ -115,4 +115,35 @@ private final class Quits: @unchecked Sendable {
         #expect(model.resumeChoices(session).map(\.title) == ["Resume in Alpha", "Resume in Beta"])
         #expect(model.resumeChoices(session).map(\.possible) == [true, true])
     }
+
+    @Test func theLookIsKeptAndAnythingUnknownStaysAsItComes() throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let file = box.root.appendingPathComponent("window-settings.json")
+        try Data(#"{"openAt":"home","defaultAccount":"","readOnly":false,"menuBar":{"style":"bars","limits":"monthly","tokens":false}}"#.utf8).write(to: file)
+        let settings = WindowSettings()
+        settings.load(from: file)
+        #expect(settings.menuBar.style == .bars && !settings.menuBar.tokens)
+        #expect(settings.menuBar.limits == .both && settings.menuBar.sessions && settings.menuBar.sessionCount == 3)
+        #expect(!settings.readOnly)
+
+        settings.menuBar.countsLeft = true
+        let again = WindowSettings()
+        again.load(from: file)
+        #expect(again.menuBar == settings.menuBar)
+    }
+
+    @Test func theIconIsAsWideAsWhatItSays() {
+        let numbers = AppModel.MenuBarNumbers(account: "Alpha", five: 1, week: 94)
+        func width(_ change: (inout MenuBarLook) -> Void) -> CGFloat {
+            var look = MenuBarLook()
+            change(&look)
+            return MenuBarSpark.image(atLimit: false, numbers: numbers, look: look).size.width
+        }
+        #expect(MenuBarSpark.image(atLimit: false).size.width == 18)
+        #expect(width { $0.style = .bars } == 44)
+        // One line holds both side by side, so it is the widest.
+        #expect(width { $0.style = .line } > width { _ in })
+        #expect(width { $0.style = .line; $0.limits = .week } < width { $0.style = .line })
+    }
 }

@@ -87,6 +87,8 @@ struct MenuBarIconButton: View {
     var help: String?
     /// Drawn faint: what it names is not available yet, and the press leads to what is missing.
     var faint = false
+    /// What it opens is showing.
+    var chosen = false
     let run: () -> Void
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
@@ -98,7 +100,7 @@ struct MenuBarIconButton: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(MenuBarInk.text.opacity(!enabled || faint ? 0.28 : lit ? 1 : 0.7))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(lit ? 0.1 : 0)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(chosen ? 0.15 : lit ? 0.1 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -122,6 +124,8 @@ private struct MenuBarLimit: View {
     var pace: AppModel.Pace?
     var leading: String = ""
     var trailing: String = ""
+    /// The number and the bar say what is left.
+    var countsLeft = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -129,8 +133,9 @@ private struct MenuBarLimit: View {
                 Text(name).font(.system(size: 12))
                 Spacer(minLength: 8)
                 if let percent {
-                    Text("\(percent)%").font(.system(size: 19, weight: .bold).monospacedDigit())
+                    Text("\(countsLeft ? max(0, 100 - percent) : percent)%").font(.system(size: 19, weight: .bold).monospacedDigit())
                         .foregroundStyle(level(percent, or: MenuBarInk.text))
+                    if countsLeft { Text("left").font(.system(size: 11)).foregroundStyle(MenuBarInk.dim) }
                 } else {
                     Text("No reading").font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
                 }
@@ -138,14 +143,14 @@ private struct MenuBarLimit: View {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(MenuBarInk.track)
-                    if let percent, percent > 0 {
+                    if let percent, case let shown = countsLeft ? 100 - percent : percent, shown > 0 {
                         Capsule().fill(level(percent, or: color))
-                            .frame(width: max(7, geometry.size.width * CGFloat(min(percent, 100)) / 100))
+                            .frame(width: max(7, geometry.size.width * CGFloat(min(shown, 100)) / 100))
                     }
                     if let pace {
                         RoundedRectangle(cornerRadius: 1).fill(pace.reserve >= -3 ? MenuBarInk.green : .orange)
                             .frame(width: 2, height: 11)
-                            .offset(x: (geometry.size.width - 2) * pace.expected / 100)
+                            .offset(x: (geometry.size.width - 2) * (countsLeft ? 100 - pace.expected : pace.expected) / 100)
                     }
                 }
                 // The mark is taller than the bar and reaches out of it evenly.
@@ -169,6 +174,7 @@ private struct MenuBarLimit: View {
 /// The two limits of an account, and the Opus week when it is in use.
 struct MenuBarLimitsCard: View {
     let space: AppModel.MenuBarSpace
+    let look: MenuBarLook
 
     private var card: AppModel.PlanCard { space.card }
 
@@ -186,16 +192,19 @@ struct MenuBarLimitsCard: View {
             } else {
                 if let five = card.meters.first {
                     MenuBarLimit(name: "5-hour limit", percent: five.percent, color: color, pace: space.fivePace,
-                                 leading: space.fivePace?.words ?? left(five), trailing: five.percent == nil ? "" : five.note)
+                                 leading: space.fivePace?.words ?? other(five), trailing: five.percent == nil ? "" : five.note,
+                                 countsLeft: look.countsLeft)
                 }
                 if card.meters.count > 1 {
                     let week = card.meters[1]
                     MenuBarLimit(name: "Week", percent: week.percent, color: color, pace: space.weekPace,
-                                 leading: space.weekForecast ?? space.weekPace?.words ?? left(week),
-                                 trailing: week.endsAt != nil ? week.note : space.stale ? "" : space.read ?? "")
+                                 leading: (look.weekEstimate ? space.weekForecast : nil) ?? space.weekPace?.words ?? other(week),
+                                 trailing: week.endsAt != nil ? week.note : space.stale ? "" : space.read ?? "",
+                                 countsLeft: look.countsLeft)
                 }
                 if card.meters.count > 2 {
-                    MenuBarLimit(name: "Opus week", percent: card.meters[2].percent, color: color, trailing: card.meters[2].note)
+                    MenuBarLimit(name: "Opus week", percent: card.meters[2].percent, color: color, trailing: card.meters[2].note,
+                                 countsLeft: look.countsLeft)
                 }
             }
             if space.stale || card.waiting > 0 {
@@ -210,8 +219,9 @@ struct MenuBarLimitsCard: View {
         .menuBarCard()
     }
 
-    private func left(_ meter: AppModel.PlanMeter) -> String {
-        meter.percent.map { "\(max(0, 100 - $0))% left" } ?? meter.note
+    /// The count the big number does not show.
+    private func other(_ meter: AppModel.PlanMeter) -> String {
+        meter.percent.map { look.countsLeft ? "\($0)% used" : "\(max(0, 100 - $0))% left" } ?? meter.note
     }
 }
 
@@ -228,6 +238,7 @@ struct MenuBarAccountHead: View {
 
     var body: some View {
         let running = model.isClaudeRunning(card.id)
+        let look = model.workspace.settings.menuBar
         HStack(spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle().fill(AccountColor.resolve(for: card.account).color).frame(width: 9, height: 9)
@@ -252,11 +263,13 @@ struct MenuBarAccountHead: View {
                 .buttonStyle(.plain)
                 .help("Quits \(card.account.label)'s Claude. Anything it is still running stops.")
             } else {
-                MenuBarIconButton(
-                    symbol: "plus", name: "New session in \(card.account.label)", help: model.newSessionBlockedReason(card.id)
-                ) { model.startSession(in: card.id) }
-                    .disabled(model.newSessionBlockedReason(card.id) != nil)
-                if running {
+                if look.newSession {
+                    MenuBarIconButton(
+                        symbol: "plus", name: "New session in \(card.account.label)", help: model.newSessionBlockedReason(card.id)
+                    ) { model.startSession(in: card.id) }
+                        .disabled(model.newSessionBlockedReason(card.id) != nil)
+                }
+                if running, look.quit {
                     MenuBarIconButton(symbol: "power", name: "Quit \(card.account.label)'s Claude") { asking = true }
                 }
             }

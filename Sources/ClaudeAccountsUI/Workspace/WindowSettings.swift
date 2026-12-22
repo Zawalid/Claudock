@@ -19,6 +19,8 @@ final class WindowSettings {
         var sessionsIn: String?
         /// Absent means the account in use; "off" means none; otherwise an account id.
         var menuBarNumbers: String?
+        /// Absent means everything as it comes.
+        var menuBar: MenuBarLook?
     }
 
     var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
@@ -46,6 +48,8 @@ final class WindowSettings {
     var sessionsIn = SessionHome.app { didSet { save() } }
     /// Whose limit percentages are written next to the menu bar icon: empty for the account in use, "off" for none.
     var menuBarNumbers = "" { didSet { save() } }
+    /// What the menu bar item and its panel show.
+    var menuBar = MenuBarLook() { didSet { save() } }
 
     /// Why the settings file could not be read or written.
     private(set) var problem: String?
@@ -58,7 +62,7 @@ final class WindowSettings {
     var saved: Saved {
         Saved(
             openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue,
-            menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers
+            menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers, menuBar: menuBar == MenuBarLook() ? nil : menuBar
         )
     }
 
@@ -81,6 +85,7 @@ final class WindowSettings {
         readOnly = saved.readOnly
         sessionsIn = saved.sessionsIn.flatMap(SessionHome.init(rawValue:)) ?? .app
         menuBarNumbers = saved.menuBarNumbers ?? ""
+        menuBar = saved.menuBar ?? MenuBarLook()
         isLoading = false
         changed?()
     }
@@ -114,5 +119,6 @@ final class WindowSettings {
         readOnly = false
         sessionsIn = .app
         menuBarNumbers = ""
+        menuBar = MenuBarLook()
     }
 }

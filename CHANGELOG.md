@@ -16,6 +16,9 @@
   another account or none.
 - Right-click a session in the panel to resume it in either account or in Terminal, or to show its folder. When the
   account at hand is nearly full and another has room, the panel says so and offers it.
+- The gear in the panel opens the menu bar's own settings: what is written beside the icon (both limits or one; two
+  small lines, one line or bars; used or left), which sections the panel has, how many sessions, and which buttons an
+  account has.
 - "Full on Thursday at this pace": an estimate of when the week fills, from the last days of readings.
 - The menu bar icon is the Claudock spark, with one ray red while an account is at a limit.
 - Limit numbers show as soon as the app starts, and counting the transcripts is several times faster.

@@ -145,7 +145,10 @@ extension AppModel {
 
     /// The newest conversations.
     var menuBarRecent: [WorkSession] {
-        Array(workspace.sessions.sessions.filter { !$0.cliId.isEmpty }.sorted { $0.minutesAgo < $1.minutesAgo }.prefix(3))
+        Array(
+            workspace.sessions.sessions.filter { !$0.cliId.isEmpty }.sorted { $0.minutesAgo < $1.minutesAgo }
+                .prefix(MenuBarLook.sessionCounts.max() ?? 5)
+        )
     }
 
     /// Where the panel would carry a conversation on: the account asked for, else the one it was made in, else one

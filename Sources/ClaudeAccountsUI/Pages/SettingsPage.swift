@@ -216,7 +216,7 @@ private struct AppearanceForm: View {
             SettingRow("Show in the menu bar", "Your accounts and their limits, one click away. Closing the window then leaves \(Brand.productName) running.", divider: false) {
                 Toggle("Show in the menu bar", isOn: $settings.showMenuBar).toggleStyle(AccentSwitchStyle()).labelsHidden()
             }
-            SettingRow("Numbers next to the icon", "The 5-hour and weekly percentages of one account. The account in use is the one whose Claude is open, the fuller one when several are.") {
+            SettingRow("Numbers next to the icon", "The 5-hour and weekly percentages of one account. The account in use is the one whose Claude is open, the fuller one when several are. How they look is chosen from the gear in the menu bar panel.") {
                 choice("Numbers next to the icon", $settings.menuBarNumbers, [("", "Account in use")] + model.accounts.map { ($0.id, $0.label) } + [("off", "None")])
             }
         }

@@ -83,13 +83,13 @@ private struct MenuBarSessions: View {
     let model: AppModel
     var preferred: String?
     var page: String?
-    var count = 3
     let colors: [String: Color]
     let showAll: () -> Void
     let showWindow: () -> Void
 
     var body: some View {
-        let sessions = Array(model.menuBarRecent.prefix(count))
+        let look = model.workspace.settings.menuBar
+        let sessions = Array(model.menuBarRecent.prefix(look.sessionCount))
         if !model.sessionFiles.loaded {
             MenuBarSectionTitle(title: "Sessions")
             Text("Reading your conversations").font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim).menuBarCard()
@@ -103,7 +103,7 @@ private struct MenuBarSessions: View {
                         page: page, color: colors[session.project] ?? MenuBarInk.dim, newest: index == 0
                     )
                 }
-                if let move = model.menuBarMove(preferred: preferred) {
+                if look.moveAdvice, let move = model.menuBarMove(preferred: preferred) {
                     MenuBarMoveCard(model: model, move: move, showWindow: showWindow)
                 }
             }
@@ -257,16 +257,21 @@ struct MenuBarAccountPage: View {
         let counted = model.workspace.watch.group(of: card.id).first ?? card.id
         let stats = model.menuBarStats([counted])
         let colors = projectColors(model, stats)
+        let look = model.workspace.settings.menuBar
         VStack(alignment: .leading, spacing: 10) {
             MenuBarAccountHead(model: model, card: card, showWindow: showWindow)
-            MenuBarLimitsCard(space: space)
-            MenuBarSessions(
-                model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations, showWindow: showWindow
-            )
-            if model.sessionFiles.loaded, let stats, !stats.projects.isEmpty {
+            MenuBarLimitsCard(space: space, look: look)
+            if look.sessions {
+                MenuBarSessions(
+                    model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations, showWindow: showWindow
+                )
+            }
+            if look.projects, model.sessionFiles.loaded, let stats, !stats.projects.isEmpty {
                 MenuBarProjects(stats: stats, colors: colors)
             }
-            MenuBarTokens(stats: stats, color: AccountColor.resolve(for: card.account).color, note: model.countedTogetherNote(card.id))
+            if look.tokens {
+                MenuBarTokens(stats: stats, color: AccountColor.resolve(for: card.account).color, note: model.countedTogetherNote(card.id))
+            }
         }
     }
 }
@@ -279,15 +284,18 @@ struct MenuBarOverviewPage: View {
 
     var body: some View {
         let best = model.planBest(spaces.map(\.card))
+        let look = model.workspace.settings.menuBar
         VStack(alignment: .leading, spacing: 10) {
             ForEach(spaces) { space in
                 MenuBarAccountHead(model: model, card: space.card, best: best?.accountId == space.id && spaces.count > 1, showWindow: showWindow)
-                MenuBarLimitsCard(space: space)
+                MenuBarLimitsCard(space: space, look: look)
             }
-            MenuBarSessions(
-                model: model, preferred: best?.accountId, page: nil, count: 2,
-                colors: projectColors(model, model.menuBarStats(model.countedIds)), showAll: showConversations, showWindow: showWindow
-            )
+            if look.sessions {
+                MenuBarSessions(
+                    model: model, preferred: best?.accountId, page: nil,
+                    colors: projectColors(model, model.menuBarStats(model.countedIds)), showAll: showConversations, showWindow: showWindow
+                )
+            }
         }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 import ClaudeAccountsCore
 
 /// What the footer switches between.
-enum MenuBarMode: Equatable { case overview, skills }
+enum MenuBarMode: Equatable { case overview, skills, settings }
 
 /// What the menu bar icon opens, on the system's glass: a page across all accounts, then one per account, side by side.
 /// Swipe between them, use the arrow keys, or press a name at the top. The footer chooses what the pages show.
@@ -37,7 +37,9 @@ public struct MenuBarPanel: View {
     public var body: some View {
         let spaces = model.menuBarSpaces
         VStack(spacing: 0) {
-            if spaces.isEmpty {
+            if mode == .settings {
+                settings
+            } else if spaces.isEmpty {
                 Text(model.loadState == .loading ? "Reading your accounts" : "No accounts to show. Open \(Brand.productName) to set up.")
                     .font(.system(size: 13)).foregroundStyle(MenuBarInk.dim)
                     .multilineTextAlignment(.center)
@@ -137,7 +139,20 @@ public struct MenuBarPanel: View {
         .frame(width: Self.width, height: height)
     }
 
-    private func key(_ id: String) -> String { "\(mode == .overview ? "o" : "s")|\(id)" }
+    private func key(_ id: String) -> String {
+        "\(mode == .overview ? "o" : mode == .skills ? "s" : "c")|\(id)"
+    }
+
+    /// The choices about the menu bar, in place of the pages.
+    private var settings: some View {
+        measured(Self.overview, height: min(Self.tallest, heights["c|"] ?? 520)) {
+            MenuBarSettingsPage(model: model, done: { mode = .overview }, showAllSettings: {
+                mode = .overview
+                model.selection = .settings
+                showWindow()
+            })
+        }
+    }
 
     /// One page: it reports the height it wants and scrolls when that is more than the panel has.
     private func measured(_ id: String, height: CGFloat, @ViewBuilder content: () -> some View) -> some View {
@@ -188,7 +203,11 @@ public struct MenuBarPanel: View {
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(MenuBarInk.text.opacity(0.07)))
             Spacer(minLength: 8)
             MenuBarIconButton(symbol: "macwindow", name: "Open \(Brand.productName)", run: showWindow)
-            MenuBarIconButton(symbol: "gearshape", name: "Settings") { model.selection = .settings; showWindow() }
+            MenuBarIconButton(symbol: "gearshape", name: "Settings", chosen: mode == .settings) {
+                page = Self.overview
+                progress = 0
+                mode = mode == .settings ? .overview : .settings
+            }
             MenuBarIconButton(symbol: "power", name: "Quit \(Brand.productName)") { NSApplication.shared.terminate(nil) }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
