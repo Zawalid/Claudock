@@ -1,8 +1,8 @@
 import SwiftUI
 import ClaudeAccountsCore
 
-// The pieces the panel's pages are made of. Colour carries meaning: an account has its own, a project has its own, a
-// limit turns orange when close and red when reached, and clay marks what a press does.
+// The pieces the panel's pages are made of. Colour carries meaning only: an account has its own, a project has its own,
+// and a limit turns orange when close and red when reached. Buttons have none.
 
 /// The panel's colours, as plain colours: the system's label styles would blend into whatever is behind the glass.
 enum MenuBarInk {
@@ -80,40 +80,31 @@ struct MenuBarSectionTitle: View {
 
 // MARK: - Buttons
 
-struct MenuBarButtonStyle: ButtonStyle {
-    enum Look { case plain, action, danger, warning }
+/// A plain icon, with a surface only under the pointer.
+struct MenuBarIconButton: View {
+    let symbol: String
+    let name: String
+    var help: String?
+    /// Drawn faint: what it names is not available yet, and the press leads to what is missing.
+    var faint = false
+    let run: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
 
-    var look: Look = .plain
-
-    func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration, look: look)
-    }
-
-    private struct Inner: View {
-        let configuration: ButtonStyleConfiguration
-        let look: Look
-        @Environment(\.isEnabled) private var enabled
-        @State private var hovered = false
-
-        var body: some View {
-            configuration.label
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(look == .action || look == .danger ? Color.white : look == .warning ? MenuBarInk.red : MenuBarInk.text)
-                .padding(.horizontal, 9)
-                .frame(minWidth: 28, minHeight: 28, maxHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill))
-                .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.4)
+    var body: some View {
+        let lit = hovered && enabled
+        Button(action: run) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(MenuBarInk.text.opacity(!enabled || faint ? 0.28 : lit ? 1 : 0.7))
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(lit ? 0.1 : 0)))
                 .contentShape(Rectangle())
-                .onHover { hovered = $0 }
         }
-
-        private var fill: Color {
-            switch look {
-            case .action: Tone.accent.opacity(hovered && enabled ? 0.88 : 1)
-            case .danger: MenuBarInk.red
-            case .plain, .warning: MenuBarInk.text.opacity(hovered && enabled ? 0.16 : 0.09)
-            }
-        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(help ?? name)
+        .accessibilityLabel(name)
     }
 }
 
@@ -226,7 +217,7 @@ struct MenuBarLimitsCard: View {
 
 // MARK: - The head of an account
 
-/// The account, and what can be done with its Claude app: a new conversation, show or open it, quit it.
+/// The account, and what can be done with its Claude app: show or open it, start a session, quit it.
 struct MenuBarAccountHead: View {
     let model: AppModel
     let card: AppModel.PlanCard
@@ -237,43 +228,40 @@ struct MenuBarAccountHead: View {
 
     var body: some View {
         let running = model.isClaudeRunning(card.id)
-        let color = AccountColor.resolve(for: card.account).color
-        HStack(spacing: 10) {
-            Text(String(card.account.label.prefix(1)).uppercased())
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.black.opacity(0.75))
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(card.account.label).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle().fill(running ? MenuBarInk.green : MenuBarInk.faint).frame(width: 7, height: 7)
-                    Text(state(running: running)).font(.system(size: 11)).foregroundStyle(MenuBarInk.dim).lineLimit(1)
-                }
+        HStack(spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Circle().fill(AccountColor.resolve(for: card.account).color).frame(width: 9, height: 9)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                    .accessibilityHidden(true)
+                Text(card.account.label).font(.system(size: 14.5, weight: .bold)).lineLimit(1).layoutPriority(1)
+                Text(state(running: running)).font(.system(size: 11.5)).foregroundStyle(MenuBarInk.dim).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 6)
+            showButton(running: running)
             if asking {
-                showButton(running: running)
-                Button("Quit Claude?") {
+                Button {
                     asking = false
                     Task { await model.quitClaude(card.id) }
+                } label: {
+                    Text("Quit Claude?").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(MenuBarInk.red)
+                        .padding(.horizontal, 8).frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.red.opacity(0.16)))
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(MenuBarButtonStyle(look: .danger))
+                .buttonStyle(.plain)
                 .help("Quits \(card.account.label)'s Claude. Anything it is still running stops.")
             } else {
-                newButton
-                showButton(running: running)
+                MenuBarIconButton(
+                    symbol: "plus", name: "New session in \(card.account.label)", help: model.newSessionBlockedReason(card.id)
+                ) { model.startSession(in: card.id) }
+                    .disabled(model.newSessionBlockedReason(card.id) != nil)
                 if running {
-                    Button { asking = true } label: { Image(systemName: "power").font(.system(size: 12, weight: .semibold)) }
-                        .buttonStyle(MenuBarButtonStyle(look: .warning))
-                        .help("Quit \(card.account.label)'s Claude")
-                        .accessibilityLabel("Quit \(card.account.label)'s Claude")
+                    MenuBarIconButton(symbol: "power", name: "Quit \(card.account.label)'s Claude") { asking = true }
                 }
             }
         }
-        .padding(.horizontal, 2)
+        .padding(.leading, 2)
         // A question nobody answers is taken back.
         .task(id: asking) {
             guard asking else { return }
@@ -283,36 +271,25 @@ struct MenuBarAccountHead: View {
     }
 
     private func state(running: Bool) -> String {
-        let open = running ? "Open" : card.isOpen ? "Open in Terminal" : "Closed"
-        return ([open, card.plan] + [best ? "most room" : nil]).compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private var newButton: some View {
-        Button { model.startSession(in: card.id) } label: {
-            HStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 10, weight: .bold)); Text("New") }
-        }
-        .buttonStyle(MenuBarButtonStyle())
-        .disabled(model.newSessionBlockedReason(card.id) != nil)
-        .help(model.newSessionBlockedReason(card.id) ?? "New session in \(card.account.label)")
-        .accessibilityLabel("New session in \(card.account.label)")
+        let open = running ? "open" : card.isOpen ? "open in Terminal" : "closed"
+        let words = ([card.plan, open] + [best ? "most room" : nil]).compactMap { $0 }.joined(separator: ", ")
+        // Without a plan name the state starts the line.
+        return card.plan == nil ? words.prefix(1).uppercased() + words.dropFirst() : words
     }
 
     @ViewBuilder private func showButton(running: Bool) -> some View {
+        let symbol = "arrow.up.forward.square"
         if running {
-            Button("Show") { Task { await model.showClaude(card.id) } }
-                .buttonStyle(MenuBarButtonStyle(look: .action))
-                .accessibilityLabel("Show \(card.account.label)")
+            MenuBarIconButton(symbol: symbol, name: "Show \(card.account.label)") { Task { await model.showClaude(card.id) } }
         } else if model.legacyImportPending {
-            // Before the first setup a closed account cannot be opened from here, so the button leads to the setup.
-            Button("Set up", action: showWindow)
-                .buttonStyle(MenuBarButtonStyle(look: .action))
-                .help("Finish setup in \(Brand.productName) to open accounts from here")
+            // Before the first setup a closed account cannot be opened from here, so the press leads to the setup.
+            MenuBarIconButton(
+                symbol: symbol, name: "Set up to open \(card.account.label)",
+                help: "Finish setup in \(Brand.productName) to open accounts from here", faint: true, run: showWindow
+            )
         } else {
-            Button("Open") { model.open(accountId: card.id) }
-                .buttonStyle(MenuBarButtonStyle(look: .action))
+            MenuBarIconButton(symbol: symbol, name: "Open \(card.account.label)", help: card.disabledReason) { model.open(accountId: card.id) }
                 .disabled(card.disabledReason != nil)
-                .reason(card.disabledReason)
-                .accessibilityLabel("Open \(card.account.label)")
         }
     }
 }

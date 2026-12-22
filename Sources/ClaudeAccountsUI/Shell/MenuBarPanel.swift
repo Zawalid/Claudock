@@ -228,25 +228,3 @@ private struct MenuBarModeButton: View {
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
-
-private struct MenuBarIconButton: View {
-    let symbol: String
-    let name: String
-    let run: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: run) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(hovered ? MenuBarInk.text : MenuBarInk.dim)
-                .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(hovered ? 0.1 : 0)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(name)
-        .accessibilityLabel(name)
-    }
-}

@@ -27,8 +27,8 @@ private struct MenuBarSessionCard: View {
                 }
                 Spacer(minLength: 6)
                 if newest {
-                    Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(.white)
-                        .frame(width: 24, height: 24).background(Circle().fill(Tone.accent))
+                    Image(systemName: "play.fill").font(.system(size: 9))
+                        .frame(width: 24, height: 24).background(Circle().fill(MenuBarInk.text.opacity(0.12)))
                 } else {
                     Text(age).font(.system(size: 11).monospacedDigit()).foregroundStyle(MenuBarInk.faint)
                 }
