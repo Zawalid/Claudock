@@ -21,7 +21,7 @@ public struct MenuBarPanel: View {
     @State private var query = ""
     /// Which page is in view, with the fraction of the way to the next.
     @State private var progress: CGFloat = 0
-    /// What each page needs, so the panel is as tall as its tallest page and no taller.
+    /// What each page needs, so the panel is as tall as the page in view and no taller.
     @State private var heights: [String: CGFloat] = [:]
 
     public init(model: AppModel) {
@@ -104,7 +104,8 @@ public struct MenuBarPanel: View {
     }
 
     private func pages(_ spaces: [AppModel.MenuBarSpace]) -> some View {
-        let shown = heights.filter { $0.key.hasPrefix(key("")) }.values.max()
+        // Until the page has been measured, the tallest one stands in.
+        let shown = heights[key(page ?? Self.overview)] ?? heights.values.max()
         let height = min(Self.tallest, shown ?? 320)
         return ScrollView(.horizontal) {
             HStack(spacing: 0) {
