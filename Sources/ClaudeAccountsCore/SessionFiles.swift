@@ -7,7 +7,7 @@ import Foundation
 // MARK: - Transcripts
 
 /// What a transcript says about its conversation.
-public struct TranscriptStats: Equatable, Sendable {
+public struct TranscriptStats: Equatable, Sendable, Codable {
     /// Messages from you and from Claude, tool results not counted.
     public var messages = 0
     public var tokens = 0
@@ -23,6 +23,8 @@ public struct TranscriptStats: Equatable, Sendable {
     public var commits = 0
     /// The folder the conversation ran in, as Claude Code wrote it on its lines.
     public var cwd = ""
+    /// Not read to the end yet: the numbers are not known.
+    public var partial = false
 
     public init() {}
 
@@ -85,33 +87,32 @@ func lineSlices(of data: Data) -> [Data] {
     return ranges.map { data[(data.startIndex + $0.lowerBound)..<(data.startIndex + $0.upperBound)] }
 }
 
-private func lines(of data: Data) -> [Data] { lineSlices(of: data).map { Data($0) } }
-
-/// Reads a whole transcript for its numbers. A line over 400 KB (a huge tool result) is counted by its type only.
-public func readTranscriptStats(at url: URL) -> TranscriptStats {
+/// Where the reading of one transcript stands, so that lines added later can be read on their own.
+struct TranscriptReading: Codable, Sendable {
     var stats = TranscriptStats()
-    guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return stats }
-    var seen = Set<String>()
-    // Claude Code writes one line per block of an answer, all with the same message id: count each answer once.
-    var answers = Set<String>()
-    // `git commit` calls by tool id, so one that failed can be taken back when its result is read.
-    var commits = Set<String>()
-    for raw in lineSlices(of: data) {
-        let line = Data(raw)
-        if line.count > 400_000 {
-            let head = String(decoding: line.prefix(300), as: UTF8.self)
+    /// Ids already counted. Claude Code writes one line per block of an answer, all with the same message id.
+    var answers: Set<String> = []
+    /// `git commit` calls by tool id, so one that failed can be taken back when its result is read.
+    var commits: Set<String> = []
+
+    /// A line over 400 KB (a huge tool result) is counted by its type only.
+    static let keep = 400_000
+
+    mutating func take(_ line: Data, length: Int) {
+        if length > Self.keep {
+            let head = String(decoding: line, as: UTF8.self)
             if head.contains("\"type\":\"assistant\"") { stats.messages += 1 }
-            continue
+            return
         }
-        guard let object = parseLine(line), let type = object["type"] as? String else { continue }
-        if (object["isSidechain"] as? Bool) == true || (object["isMeta"] as? Bool) == true { continue }
+        guard let object = parseLine(line), let type = object["type"] as? String else { return }
+        if (object["isSidechain"] as? Bool) == true || (object["isMeta"] as? Bool) == true { return }
         if let date = isoDate(object["timestamp"]) {
             if stats.first == nil || date < stats.first! { stats.first = date }
             if stats.last == nil || date > stats.last! { stats.last = date }
         }
         if let branch = object["gitBranch"] as? String, !branch.isEmpty { stats.branch = branch }
         if stats.cwd.isEmpty, let cwd = object["cwd"] as? String, !cwd.isEmpty { stats.cwd = cwd }
-        guard let message = object["message"] as? [String: Any] else { continue }
+        guard let message = object["message"] as? [String: Any] else { return }
         if type == "user" {
             for block in (message["content"] as? [[String: Any]]) ?? [] where block["type"] as? String == "tool_result" && (block["is_error"] as? Bool) == true {
                 if let id = block["tool_use_id"] as? String, commits.remove(id) != nil { stats.commits -= 1 }
@@ -130,7 +131,7 @@ public func readTranscriptStats(at url: URL) -> TranscriptStats {
             }
             for block in (message["content"] as? [[String: Any]]) ?? [] where block["type"] as? String == "tool_use" {
                 guard let name = block["name"] as? String, let input = block["input"] as? [String: Any] else { continue }
-                if editTools.contains(name), let path = (input["file_path"] ?? input["notebook_path"]) as? String, seen.insert(path).inserted {
+                if editTools.contains(name), let path = (input["file_path"] ?? input["notebook_path"]) as? String, !stats.changed.contains(path) {
                     stats.changed.append(path)
                 }
                 if name == "Bash", let command = input["command"] as? String, command.contains("git commit") {
@@ -140,6 +141,44 @@ public func readTranscriptStats(at url: URL) -> TranscriptStats {
             }
         }
     }
+
+    /// Reads on from `offset`. Returns the numbers including an unfinished last line, and where to carry on.
+    mutating func read(_ url: URL, from offset: Int) -> (stats: TranscriptStats, offset: Int) {
+        var unfinished: (line: Data, length: Int)?
+        let end = forEachLine(of: url, from: offset, keep: Self.keep) { line, length, ended in
+            if ended { take(line, length: length) } else { unfinished = (line, length) }
+        }
+        guard let unfinished else { return (stats, end) }
+        var all = self
+        all.take(unfinished.line, length: unfinished.length)
+        return (all.stats, end)
+    }
+}
+
+/// Reads a whole transcript for its numbers.
+public func readTranscriptStats(at url: URL) -> TranscriptStats {
+    var reading = TranscriptReading()
+    return reading.read(url, from: 0).stats
+}
+
+/// What the start of a transcript says, without reading the rest: what was asked, and where. Its numbers are unknown.
+func peekTranscript(at url: URL) -> TranscriptStats {
+    var reading = TranscriptReading()
+    if let handle = try? FileHandle(forReadingFrom: url) {
+        defer { try? handle.close() }
+        autoreleasepool {
+            let start = (try? handle.read(upToCount: 1 << 18)) ?? Data()
+            for line in lineSlices(of: start) {
+                autoreleasepool { reading.take(Data(line), length: line.count) }
+                if !reading.stats.prompt.isEmpty, !reading.stats.cwd.isEmpty { break }
+            }
+        }
+    }
+    var stats = TranscriptStats()
+    stats.prompt = reading.stats.prompt
+    stats.cwd = reading.stats.cwd
+    stats.branch = reading.stats.branch
+    stats.partial = true
     return stats
 }
 
@@ -163,7 +202,7 @@ public func readTranscript(at url: URL, limit: Int = 400) -> [TranscriptEntry] {
             out.append(TranscriptEntry(role: .tools, text: "A very large message is not shown here."))
             continue
         }
-        guard let object = parseLine(line), let type = object["type"] as? String,
+        guard let object = autoreleasepool(invoking: { parseLine(line) }), let type = object["type"] as? String,
               (object["isSidechain"] as? Bool) != true, (object["isMeta"] as? Bool) != true,
               let message = object["message"] as? [String: Any]
         else { continue }
@@ -235,22 +274,59 @@ public func prettyModelName(_ raw: String) -> String {
 
 // MARK: - Sessions
 
-/// Transcript numbers kept between scans, keyed by file, and valid while its size and time are unchanged.
+/// Transcript numbers kept between scans and launches, keyed by file, and valid while its size and time are unchanged.
 public final class TranscriptStatsCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [String: (size: Int, modified: Date, stats: TranscriptStats)] = [:]
+    private struct Item: Codable, Sendable {
+        var size: Int
+        var modified: Double
+        var offset: Int
+        var mark: Data
+        var reading: TranscriptReading
+        var stats: TranscriptStats
+    }
 
-    public init() {}
+    private let kept: Kept<Item>
+
+    /// - Parameter file: where the numbers are kept between launches; nil keeps them in memory only.
+    public init(file: URL? = nil) {
+        kept = Kept(file: file, version: 1)
+    }
 
     public func stats(for url: URL) -> TranscriptStats {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attributes?[.size] as? Int) ?? 0
-        let modified = (attributes?[.modificationDate] as? Date) ?? .distantPast
+        let (size, modified) = Self.facts(url)
         if size > 150_000_000 { return TranscriptStats() }
-        if let hit = lock.withLock({ entries[url.path] }), hit.size == size, hit.modified == modified { return hit.stats }
-        let stats = readTranscriptStats(at: url)
-        lock.withLock { entries[url.path] = (size, modified, stats) }
-        return stats
+        let held = kept[url.path]
+        if let held, held.size == size, held.modified == modified { return held.stats }
+        // Only added to since last time: the new lines are read on their own.
+        var reading = TranscriptReading()
+        var offset = 0
+        if let held, size > held.size, held.offset > 0, tailMark(of: url, before: held.offset) == held.mark {
+            reading = held.reading
+            offset = held.offset
+        }
+        let result = reading.read(url, from: offset)
+        let item = Item(
+            size: size, modified: modified, offset: result.offset, mark: tailMark(of: url, before: result.offset),
+            reading: reading, stats: result.stats
+        )
+        kept[url.path] = item
+        return result.stats
+    }
+
+    /// The numbers already held, which may be behind the file; nil when it was never read.
+    public func known(_ url: URL) -> TranscriptStats? { kept[url.path]?.stats }
+
+    /// Reads the files that are new or changed, several at a time.
+    public func prepare(_ urls: [URL]) {
+        inParallel(urls, size: { Self.facts($0).size }) { _ = self.stats(for: $0) }
+    }
+
+    /// Keeps what was read for the next launch, when something was.
+    public func save() { kept.save() }
+
+    private static func facts(_ url: URL) -> (size: Int, modified: Double) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return ((attributes?[.size] as? Int) ?? 0, (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
     }
 }
 
@@ -290,7 +366,7 @@ public struct ScannedSession: Equatable, Sendable {
 /// Reads every account's session records and joins them by file name. Archived and remote conversations are left out.
 /// `main` is the account the engine brings conversations from.
 public func scanSessions(
-    accounts: [AccountCopy], home: URL, eligibility: EligibilityContext, cache: TranscriptStatsCache
+    accounts: [AccountCopy], home: URL, eligibility: EligibilityContext, cache: TranscriptStatsCache, quick: Bool = false
 ) -> [ScannedSession] {
     guard let main = accounts.first(where: \.isDefault) ?? accounts.first else { return [] }
     struct Held { var account: String; var record: SessionRecord }
@@ -326,6 +402,12 @@ public func scanSessions(
         }
     }
 
+    if !quick {
+        cache.prepare(byFile.values.compactMap { held in
+            held.max(by: { $0.record.lastActivityAt < $1.record.lastActivityAt }).flatMap { index[$0.record.cliSessionId] }
+        })
+    }
+
     var result: [ScannedSession] = []
     for (fileName, held) in byFile.sorted(by: { $0.key < $1.key }) {
         guard let newest = held.max(by: { $0.record.lastActivityAt < $1.record.lastActivityAt }) else { continue }
@@ -343,7 +425,13 @@ public func scanSessions(
             cliSessionId: record.cliSessionId, lastActivityAt: record.lastActivityAt,
             holders: accounts.map(\.id).filter { activity[$0] != nil }, activity: activity, cliIds: cliIds,
             bringable: wanted.contains(fileName), transcript: transcript?.path,
-            stats: transcript.map { cache.stats(for: $0) }
+            // Quick: what is already held, and no file is read for the rest.
+            stats: transcript.map { url in
+                guard quick else { return cache.stats(for: url) }
+                var unread = TranscriptStats()
+                unread.partial = true
+                return cache.known(url) ?? unread
+            }
         ))
     }
     return result

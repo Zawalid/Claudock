@@ -37,7 +37,7 @@ Claudock works on the files Claude keeps, so it is worth knowing which:
 - the data folders of your accounts under `~/Library/Application Support`, and the Claude Code folders (`~/.claude` and one per extra account)
 - a small launcher app per extra account in `~/Applications`
 - `~/.zshrc`, only the block of account commands, when you ask for it
-- its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings and backups of what it changed
+- its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings, backups of what it changed, and under `cache/` what it last read from your conversations (their first line, counts and token numbers, readable only by you; delete it at any time)
 
 It refuses to write into an account that is open, backs up what it replaces, and moves what it removes to the Trash. Still, this is young software: use Back up now before your first changes.
 

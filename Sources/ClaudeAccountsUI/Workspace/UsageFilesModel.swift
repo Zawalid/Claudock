@@ -14,7 +14,7 @@ final class UsageFilesModel {
 
     @ObservationIgnored private let dependencies: AppDependencies
     @ObservationIgnored private let store: WatchStore
-    @ObservationIgnored private let cache = UsageScanCache()
+    @ObservationIgnored private let cache: UsageScanCache
     @ObservationIgnored var accounts: @MainActor () -> [AccountCopy] = { [] }
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var again = false
@@ -22,6 +22,7 @@ final class UsageFilesModel {
     init(dependencies: AppDependencies, store: WatchStore) {
         self.dependencies = dependencies
         self.store = store
+        cache = UsageScanCache(file: dependencies.context.supportDir.appendingPathComponent("cache/usage.plist"))
     }
 
     /// Reads again unless the last read is newer than `maxAge` seconds. Calls during a read wait for it.
@@ -56,20 +57,26 @@ final class UsageFilesModel {
         let plan = await Self.planReadings(accounts: accounts, home: home, now: now)
         store.loadPlan(plan)
         let scan = await Self.scan(accounts: accounts, home: home, since: since, cache: cache)
-        let ids = accounts.map(\.id)
-        store.loadMeasured(
-            RealUsage.days(from: scan.records, accounts: ids, now: now),
-            events: RealUsage.events(from: scan.hits, accounts: ids),
-            lastAnswer: RealUsage.lastAnswers(from: scan.records, accounts: ids),
-            shared: scan.shared,
-            plan: plan
-        )
+        let counted = await Self.count(scan, accounts: accounts.map(\.id), now: now)
+        store.loadMeasured(counted.days, events: counted.events, lastAnswer: counted.lastAnswer, shared: scan.shared, plan: plan)
         lastRead = now
+    }
+
+    /// Adding up a long history takes a moment: not on the main thread.
+    @concurrent
+    private nonisolated static func count(
+        _ scan: UsageScan, accounts: [String], now: Date
+    ) async -> (days: [UsageDay], events: [LimitEvent], lastAnswer: [String: Date]) {
+        (RealUsage.days(from: scan.records, accounts: accounts, now: now),
+         RealUsage.events(from: scan.hits, accounts: accounts),
+         RealUsage.lastAnswers(from: scan.records, accounts: accounts))
     }
 
     @concurrent
     private nonisolated static func scan(accounts: [AccountCopy], home: URL, since: Date, cache: UsageScanCache) async -> UsageScan {
-        scanUsageAndLimits(accounts: accounts, home: home, since: since, cache: cache)
+        let found = scanUsageAndLimits(accounts: accounts, home: home, since: since, cache: cache)
+        cache.save()
+        return found
     }
 
     @concurrent

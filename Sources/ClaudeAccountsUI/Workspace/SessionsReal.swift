@@ -66,7 +66,8 @@ enum RealSessions {
                 bringable: item.bringable,
                 stale: Set(stale),
                 latest: latest,
-                hasTranscript: item.stats != nil
+                hasTranscript: item.stats.map { !$0.partial } ?? false,
+                reading: item.stats?.partial ?? false
             ))
         }
 

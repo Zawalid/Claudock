@@ -27,6 +27,9 @@
 
 ### Fixed
 
+- Reading a long history could take minutes and gigabytes of memory on every launch. Transcripts are now read in pieces,
+  several at a time, kept between launches, and read only from where they grew. The list of conversations shows at
+  once, and its numbers follow.
 - Conversations could show as none for minutes after opening the app: an early read, made before the accounts were
   known, counted as done.
 

@@ -46,6 +46,7 @@ struct SessionDetailPanel: View {
 
     private var asked: String {
         if !session.prompt.isEmpty { return session.prompt }
+        if session.reading { return "Reading this conversation." }
         return session.hasTranscript ? "Nothing was typed in this conversation yet." : "The transcript of this conversation is not on this Mac."
     }
 
@@ -111,7 +112,7 @@ struct SessionDetailPanel: View {
     }
 
     /// A number read from the transcript, or "Unknown" when there is no transcript to read it from.
-    private func measured(_ value: String) -> String { session.hasTranscript ? value : "Unknown" }
+    private func measured(_ value: String) -> String { session.hasTranscript ? value : session.reading ? "..." : "Unknown" }
 
     private func fact(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {

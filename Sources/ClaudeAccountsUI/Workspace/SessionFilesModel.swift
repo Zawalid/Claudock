@@ -22,7 +22,7 @@ final class SessionFilesModel {
     /// Reads the accounts' status again (what each one is waiting for), after a change.
     @ObservationIgnored var refreshStatus: @MainActor () async -> Void = {}
     @ObservationIgnored var defaults: UserDefaults = .standard
-    @ObservationIgnored private let cache = TranscriptStatsCache()
+    @ObservationIgnored private let cache: TranscriptStatsCache
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var lastRead: Date?
@@ -35,6 +35,7 @@ final class SessionFilesModel {
     init(dependencies: AppDependencies, store: SessionStore) {
         self.dependencies = dependencies
         self.store = store
+        cache = TranscriptStatsCache(file: dependencies.context.supportDir.appendingPathComponent("cache/conversations.plist"))
     }
 
     /// Saves what the pages change in the app's preferences.
@@ -81,15 +82,22 @@ final class SessionFilesModel {
         let accounts = accounts()
         // Asked before the accounts are read: finding nothing then says nothing about the conversations.
         guard !accounts.isEmpty else { return }
+        // The first time, the list is shown as soon as it is known; the numbers that take reading follow.
+        if !loaded { await read(accounts, quick: true) }
+        await read(accounts, quick: false)
+    }
+
+    private func read(_ accounts: [AccountCopy], quick: Bool) async {
         let context = dependencies.context
         let now = dependencies.now()
         let fresh = infoCache.filter { now.timeIntervalSince($0.value.at) < 10 }.mapValues(\.info)
-        let found = await Self.scan(accounts: accounts, home: context.home, eligibility: context.eligibility, cache: cache, known: fresh)
+        let found = await Self.scan(
+            accounts: accounts, home: context.home, eligibility: context.eligibility, cache: cache, known: fresh, quick: quick
+        )
         let pins = Set(defaults.stringArray(forKey: Self.pinsKey) ?? [])
         let defaultAccounts = defaults.dictionary(forKey: Self.defaultAccountsKey) as? [String: String] ?? [:]
-        let built = RealSessions.build(
-            scanned: found.sessions, infos: found.infos, accounts: accounts, home: context.home, now: now,
-            pinned: pins, defaultAccounts: defaultAccounts
+        let built = await Self.build(
+            found, accounts: accounts, home: context.home, now: now, pinned: pins, defaultAccounts: defaultAccounts
         )
         for (path, info) in found.infos where fresh[path] == nil { infoCache[path] = (info, now) }
         fileNames = built.fileNames
@@ -98,17 +106,30 @@ final class SessionFilesModel {
         if store.projects != built.projects { store.projects = built.projects }
         if store.projectServers != built.servers { store.projectServers = built.servers }
         if let id = store.selectedId, store.session(id: id) == nil { store.selectedId = nil }
-        lastRead = now
+        // A list still missing its numbers does not count as a read.
+        if !quick { lastRead = now }
         loaded = true
     }
 
     @concurrent
+    private nonisolated static func build(
+        _ found: Scanned, accounts: [AccountCopy], home: URL, now: Date, pinned: Set<String>, defaultAccounts: [String: String]
+    ) async -> RealSessions.Built {
+        RealSessions.build(
+            scanned: found.sessions, infos: found.infos, accounts: accounts, home: home, now: now,
+            pinned: pinned, defaultAccounts: defaultAccounts
+        )
+    }
+
+    @concurrent
     private nonisolated static func scan(
-        accounts: [AccountCopy], home: URL, eligibility: EligibilityContext, cache: TranscriptStatsCache, known: [String: ProjectInfo]
+        accounts: [AccountCopy], home: URL, eligibility: EligibilityContext, cache: TranscriptStatsCache,
+        known: [String: ProjectInfo], quick: Bool
     ) async -> Scanned {
-        let recorded = scanSessions(accounts: accounts, home: home, eligibility: eligibility, cache: cache)
+        let recorded = scanSessions(accounts: accounts, home: home, eligibility: eligibility, cache: cache, quick: quick)
         // Conversations started in a terminal have no record in the Claude app: they are found from their transcripts.
-        let sessions = recorded + scanTerminalSessions(accounts: accounts, home: home, recorded: recorded, cache: cache)
+        let sessions = recorded + scanTerminalSessions(accounts: accounts, home: home, recorded: recorded, cache: cache, quick: quick)
+        if !quick { cache.save() }
         let folders = RealSessions.projectFolders(of: sessions)
         let missing = folders.filter { known[$0] == nil }
         let box = InfoBox(count: missing.count)

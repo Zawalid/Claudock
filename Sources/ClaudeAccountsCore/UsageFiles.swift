@@ -9,7 +9,7 @@ import Foundation
 // read back from the cache are left out, so a long conversation is not counted again with every message.
 
 /// One answer in a transcript.
-public struct UsageEntry: Equatable, Sendable {
+public struct UsageEntry: Equatable, Sendable, Codable {
     /// The id of the answer; Claude Code writes one line per block of an answer, all with this id.
     public var messageId: String
     /// Seconds since the epoch.
@@ -32,43 +32,65 @@ public struct UsageRecord: Equatable, Sendable {
     }
 }
 
-/// What was read from each transcript, kept while its size and modification time stay the same.
+/// What was read from each transcript, kept between scans and launches while its size and modification time stay the same.
 public final class UsageScanCache: @unchecked Sendable {
-    private struct Item {
+    private struct Item: Codable, Sendable {
         var size: Int
         var modified: Double
+        var offset: Int
+        var mark: Data
+        /// What the finished lines hold.
+        var finished: UsageFileRead
+        /// The same with an unfinished last line.
         var read: UsageFileRead
     }
 
-    private let lock = NSLock()
-    private var items: [String: Item] = [:]
+    private let kept: Kept<Item>
 
-    public init() {}
+    /// - Parameter file: where the numbers are kept between launches; nil keeps them in memory only.
+    public init(file: URL? = nil) {
+        kept = Kept(file: file, version: 1)
+    }
 
     /// The number of files held.
-    public var count: Int { lock.withLock { items.count } }
+    public var count: Int { kept.count }
 
     func file(at url: URL, size: Int, modified: Double) -> UsageFileRead {
         let key = url.path
-        if let hit = lock.withLock({ items[key] }), hit.size == size, hit.modified == modified { return hit.read }
-        let read = readUsageFile(at: url)
-        lock.withLock { items[key] = Item(size: size, modified: modified, read: read) }
-        return read
+        let held = kept[key]
+        if let held, held.size == size, held.modified == modified { return held.read }
+        // Only added to since last time: the new lines are read on their own.
+        var finished = UsageFileRead()
+        var offset = 0
+        if let held, size > held.size, held.offset > 0, tailMark(of: url, before: held.offset) == held.mark {
+            finished = held.finished
+            offset = held.offset
+        }
+        let result = readUsage(at: url, from: offset, into: &finished)
+        let item = Item(
+            size: size, modified: modified, offset: result.offset, mark: tailMark(of: url, before: result.offset),
+            finished: finished, read: result.read
+        )
+        kept[key] = item
+        return result.read
     }
+
+    /// Keeps what was read for the next launch, when something was.
+    public func save() { kept.save() }
 }
 
 /// The answers of one transcript, each counted once. Sub agent lines are included: they use tokens too.
 public func readUsageEntries(at url: URL) -> [UsageEntry] { readUsageFile(at: url).entries }
 
 /// What one transcript holds: its answers, and the times Claude said a limit was reached.
-public struct UsageFileRead: Equatable, Sendable {
+public struct UsageFileRead: Equatable, Sendable, Codable {
     public var entries: [UsageEntry] = []
     public var hits: [LimitMessage] = []
 }
 
 /// A time a usage limit was reached, as the conversation log says it.
-public struct LimitMessage: Equatable, Sendable {
-    public enum Kind: String, Sendable { case five, week, opus, other }
+public struct LimitMessage: Equatable, Sendable, Codable {
+    public enum Kind: String, Sendable, Codable { case five, week, opus, other }
     public var account: String
     /// Seconds since the epoch of the message.
     public var time: Int
@@ -82,41 +104,55 @@ public struct LimitMessage: Equatable, Sendable {
 }
 
 public func readUsageFile(at url: URL) -> UsageFileRead {
-    guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return UsageFileRead() }
+    var finished = UsageFileRead()
+    return readUsage(at: url, from: 0, into: &finished).read
+}
+
+/// Reads on from `offset`, adding the finished lines to `finished`. Returns all of it with an unfinished last line, and
+/// where to carry on.
+private func readUsage(at url: URL, from offset: Int, into finished: inout UsageFileRead) -> (read: UsageFileRead, offset: Int) {
     let usageMarker = Data("\"output_tokens\"".utf8)
     let errorMarker = Data("\"isApiErrorMessage\":true".utf8)
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let plain = ISO8601DateFormatter()
-    func date(_ text: String?) -> Date? { text.flatMap { formatter.date(from: $0) ?? plain.date(from: $0) } }
-    var seen = Set<String>()
-    var out = UsageFileRead()
-    for raw in lineSlices(of: data) {
+    var seen = Set(finished.entries.map(\.messageId))
+    func date(_ text: String?) -> Date? {
+        text.flatMap {
+            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0))
+        }
+    }
+    func take(_ line: Data, into out: inout UsageFileRead) {
         // Most lines are people's messages and tool results: skip them without reading them.
-        guard raw.count < 2_000_000 else { continue }
-        let isError = raw.range(of: errorMarker) != nil
-        guard isError || raw.range(of: usageMarker) != nil else { continue }
-        guard let object = (try? JSONSerialization.jsonObject(with: Data(raw))) as? [String: Any],
+        let isError = line.range(of: errorMarker) != nil
+        guard isError || line.range(of: usageMarker) != nil else { return }
+        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               (object["type"] as? String) == "assistant",
               let message = object["message"] as? [String: Any]
-        else { continue }
+        else { return }
         if isError {
             if let when = date(object["timestamp"] as? String), let hit = parseLimitHit(text: messageText(message), at: when) {
                 out.hits.append(LimitMessage(account: "", time: Int(when.timeIntervalSince1970), kind: hit.kind, resetsAt: hit.resetsAt.map { Int($0.timeIntervalSince1970) }))
             }
-            continue
+            return
         }
-        guard let usage = message["usage"] as? [String: Any] else { continue }
+        guard let usage = message["usage"] as? [String: Any] else { return }
         let model = (message["model"] as? String) ?? ""
-        if model.hasPrefix("<") { continue }
+        if model.hasPrefix("<") { return }
         let id = (message["id"] as? String) ?? ""
-        if !id.isEmpty, !seen.insert(id).inserted { continue }
+        if !id.isEmpty, !seen.insert(id).inserted { return }
         let tokens = ((usage["input_tokens"] as? Int) ?? 0) + ((usage["output_tokens"] as? Int) ?? 0)
             + ((usage["cache_creation_input_tokens"] as? Int) ?? 0)
-        guard tokens > 0, let when = date(object["timestamp"] as? String) else { continue }
+        guard tokens > 0, let when = date(object["timestamp"] as? String) else { return }
         out.entries.append(UsageEntry(messageId: id, time: Int(when.timeIntervalSince1970), model: model, tokens: tokens))
     }
-    return out
+
+    let keep = 2_000_000
+    var unfinished: Data?
+    let end = forEachLine(of: url, from: offset, keep: keep) { line, length, ended in
+        guard length < keep else { return }
+        if ended { take(line, into: &finished) } else { unfinished = line }
+    }
+    var all = finished
+    if let unfinished { take(unfinished, into: &all) }
+    return (all, end)
 }
 
 private func messageText(_ message: [String: Any]) -> String {
@@ -200,6 +236,7 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
     var out = UsageScan()
     var groups: [String: [String]] = [:]
     var groupOrder: [String] = []
+    var files: [(account: String, url: URL, under: URL, size: Int, modified: Double)] = []
     for account in ordered {
         let folder: URL
         if let dir = account.cliConfigDir, !dir.isEmpty {
@@ -224,17 +261,23 @@ public func scanUsageAndLimits(accounts: [AccountCopy], home: URL, since: Date, 
                 else { continue }
                 // Nothing in a file untouched since the cutoff is newer than the cutoff.
                 guard Int(modified.timeIntervalSince1970) >= cutoff else { continue }
-                let session = sessionName(of: file, under: sub)
-                let read = cache.file(at: file, size: size, modified: modified.timeIntervalSince1970)
-                for entry in read.entries where entry.time >= cutoff {
-                    if !entry.messageId.isEmpty, !seenAnswers.insert(entry.messageId).inserted { continue }
-                    out.records.append(UsageRecord(account: account.id, session: session, time: entry.time, model: entry.model, tokens: entry.tokens))
-                }
-                // A copy of a conversation repeats the messages of the original: a hit is counted once.
-                for hit in read.hits where hit.time >= cutoff && seenHits.insert("\(hit.time)-\(hit.kind.rawValue)-\(hit.resetsAt ?? 0)").inserted {
-                    out.hits.append(LimitMessage(account: account.id, time: hit.time, kind: hit.kind, resetsAt: hit.resetsAt))
-                }
+                files.append((account.id, file, sub, size, modified.timeIntervalSince1970))
             }
+        }
+    }
+    inParallel(files.map { (url: $0.url, size: $0.size, modified: $0.modified) }, size: { $0.size }) {
+        _ = cache.file(at: $0.url, size: $0.size, modified: $0.modified)
+    }
+    for file in files {
+        let session = sessionName(of: file.url, under: file.under)
+        let read = cache.file(at: file.url, size: file.size, modified: file.modified)
+        for entry in read.entries where entry.time >= cutoff {
+            if !entry.messageId.isEmpty, !seenAnswers.insert(entry.messageId).inserted { continue }
+            out.records.append(UsageRecord(account: file.account, session: session, time: entry.time, model: entry.model, tokens: entry.tokens))
+        }
+        // A copy of a conversation repeats the messages of the original: a hit is counted once.
+        for hit in read.hits where hit.time >= cutoff && seenHits.insert("\(hit.time)-\(hit.kind.rawValue)-\(hit.resetsAt ?? 0)").inserted {
+            out.hits.append(LimitMessage(account: file.account, time: hit.time, kind: hit.kind, resetsAt: hit.resetsAt))
         }
     }
     out.shared = groupOrder.compactMap { path in groups[path].flatMap { $0.count > 1 ? $0 : nil } }

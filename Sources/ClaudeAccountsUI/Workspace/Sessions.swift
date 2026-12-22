@@ -37,6 +37,8 @@ struct WorkSession: Identifiable, Hashable, Sendable {
     var latest: [String] = []
     /// The transcript is on this Mac, so the numbers were read from it.
     var hasTranscript = true
+    /// Its transcript is here and still being read, so its numbers are not known yet.
+    var reading = false
 
     var latestAccounts: [String] { latest.isEmpty ? [account] : latest }
     func isStale(in account: String) -> Bool { newerIn == account || stale.contains(account) }

@@ -10,7 +10,7 @@ import Foundation
 /// The id is `cli_<transcript id>`. The accounts that hold it are the ones whose folder contains the transcript, a folder
 /// two accounts share through a link counting for both.
 public func scanTerminalSessions(
-    accounts: [AccountCopy], home: URL, recorded: [ScannedSession], cache: TranscriptStatsCache
+    accounts: [AccountCopy], home: URL, recorded: [ScannedSession], cache: TranscriptStatsCache, quick: Bool = false
 ) -> [ScannedSession] {
     let fm = FileManager.default
     var known = Set<String>()
@@ -49,9 +49,11 @@ public func scanTerminalSessions(
         }
     }
 
+    if !quick { cache.prepare(found.values.map(\.url)) }
+
     var out: [ScannedSession] = []
     for (id, item) in found.sorted(by: { $0.key < $1.key }) {
-        let stats = cache.stats(for: item.url)
+        let stats = quick ? cache.known(item.url) ?? peekTranscript(at: item.url) : cache.stats(for: item.url)
         guard !stats.prompt.isEmpty else { continue }
         let last = stats.last ?? item.modified
         let at = Int(last.timeIntervalSince1970 * 1000)

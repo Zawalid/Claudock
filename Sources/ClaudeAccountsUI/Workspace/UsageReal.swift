@@ -14,15 +14,23 @@ enum RealUsage {
         }
         var raw: [Int: [String: Int]] = [:]
         let known = Set(accounts)
+        // The calendar is asked once per quarter hour, not once per answer: no time zone changes within one.
+        var quarters: [Int: (ago: Int, hour: Int)] = [:]
         for record in records where known.contains(record.account) {
-            let time = Date(timeIntervalSince1970: TimeInterval(record.time))
-            let start = calendar.startOfDay(for: time)
-            guard let ago = calendar.dateComponents([.day], from: start, to: today).day, ago >= 0, ago < window else { continue }
+            let quarter = record.time / 900
+            let when = quarters[quarter] ?? {
+                let time = Date(timeIntervalSince1970: TimeInterval(record.time))
+                let start = calendar.startOfDay(for: time)
+                return (calendar.dateComponents([.day], from: start, to: today).day ?? -1, calendar.component(.hour, from: time))
+            }()
+            quarters[quarter] = when
+            let ago = when.ago
+            guard ago >= 0, ago < window else { continue }
             raw[ago, default: [:]][record.account, default: 0] += record.tokens
             let model = name(of: record.model)
             days[ago].modelTokens[record.account, default: [:]][model, default: 0] += record.tokens
             var hours = days[ago].hourTokens[record.account] ?? Array(repeating: 0, count: 24)
-            hours[min(max(calendar.component(.hour, from: time), 0), 23)] += record.tokens
+            hours[min(max(when.hour, 0), 23)] += record.tokens
             days[ago].hourTokens[record.account] = hours
             days[ago].conversationIds[record.account, default: []].insert(record.session)
             days[ago].sessionTokens[record.account, default: [:]][record.session, default: 0] += record.tokens
