@@ -547,12 +547,19 @@ private func unpackIcon(of app: URL, in box: LauncherBox) throws -> URL {
 }
 
 @Suite struct LauncherSyncTests {
+    /// A script written for one test. It is run once here first: macOS checks a new executable the first time it runs,
+    /// which can take seconds on a busy Mac and would use up the time the test gives it.
     private func script(_ body: String) throws -> (dir: URL, file: URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sync-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("engine")
-        try Data(("#!/bin/sh\n" + body + "\n").utf8).write(to: file)
+        try Data(("#!/bin/sh\n[ \"$1\" = first-run ] && exit 0\n" + body + "\n").utf8).write(to: file)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        let first = Process()
+        first.executableURL = file
+        first.arguments = ["first-run"]
+        try first.run()
+        first.waitUntilExit()
         return (dir, file)
     }
 
