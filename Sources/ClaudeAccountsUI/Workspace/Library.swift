@@ -23,6 +23,9 @@ struct LibraryItem: Identifiable, Hashable, Sendable {
     var desc: String
     var has: [String: Holding]
     var updated = ""
+    /// Skills: when the folder appeared, and the name written in its file, which may differ from the folder's.
+    var added: Date?
+    var writtenName = ""
     /// Agents and commands: the tools it may use, "All tools" or a comma list.
     var tools = "All tools"
     var model = "Inherit"
@@ -60,6 +63,10 @@ struct LibraryPlugin: Identifiable, Hashable, Sendable {
     var path = ""
     /// The marketplace it comes from.
     var marketplace = ""
+    /// It has a part that works without being called, so conversations cannot say whether it is used.
+    var runsByItself = false
+    /// When it was first installed on an account.
+    var installed: Date?
     /// The version each account that has it holds, and whether the marketplace says what the latest one is.
     var versions: [String: String] = [:]
     var latestKnown = true

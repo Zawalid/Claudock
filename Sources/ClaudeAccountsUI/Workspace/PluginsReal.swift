@@ -75,6 +75,8 @@ enum RealPlugins {
                 present: present[id] ?? [], contents: parts, path: info.installPath, marketplace: info.marketplace,
                 versions: versions[id] ?? [:], latestKnown: entry?.version.isEmpty == false
             ))
+            plugins[plugins.count - 1].runsByItself = contents.runsByItself
+            plugins[plugins.count - 1].installed = order.compactMap { account in input.plugins[account]?.installed.first { $0.id == id }?.installed }.min()
             for server in contents.servers {
                 for account in order where on[id]?.contains(account) == true {
                     addServer(id: "\(info.name)/\(server.name)", info: server, source: .plugin(info.name), account: account)

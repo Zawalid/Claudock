@@ -176,6 +176,8 @@ struct PageRouter: View {
                     NoAccountPage(model: model, title: "Plugins", symbol: "shippingbox", text: "Plugins and marketplaces are read from the folders of each account.")
                 case .mcp where model.accounts.isEmpty:
                     NoAccountPage(model: model, title: "MCP servers", symbol: "point.3.connected.trianglepath.dotted", text: "MCP servers are read from the files of each account.")
+                case .unused where model.accounts.isEmpty:
+                    NoAccountPage(model: model, title: "Unused", symbol: "minus.circle", text: "What each account has is compared with what its conversations used.")
                 case .home, nil: HomePage(model: model)
                 case .overview: OverviewPage(model: model)
                 case .account(let id):
@@ -188,6 +190,7 @@ struct PageRouter: View {
                 case .plugins: PluginsPage(model: model)
                 case .mcp: McpPage(model: model)
                 case .instructions: InstructionsPage(model: model)
+                case .unused: UnusedPage(model: model)
                 case .usage: UsagePage(model: model)
                 case .limits: LimitsPage(model: model)
                 case .backups: BackupsPage(model: model)

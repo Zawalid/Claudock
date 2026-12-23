@@ -59,6 +59,8 @@ enum RealLibrary {
             var item = LibraryItem(id: name, kind: .skill, name: name, desc: source.description, has: has)
             item.paths = paths
             item.body = source.text
+            item.added = source.added
+            item.writtenName = parseFrontMatter(source.text)["name"] ?? ""
             item.updated = Self.day(source.modified, now: now)
             out.skills.append(item)
         }

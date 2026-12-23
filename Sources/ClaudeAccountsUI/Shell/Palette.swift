@@ -32,6 +32,7 @@ struct PaletteView: View {
         page("plugins", "Plugins", "shippingbox", .plugins)
         page("mcp", "MCP servers", "point.3.connected.trianglepath.dotted", .mcp)
         page("instructions", "Instructions", "text.alignleft", .instructions)
+        page("unused", "Unused", "minus.circle", .unused)
         page("usage", "Usage", "chart.bar", .usage)
         page("limits", "Limits", "gauge.with.needle", .limits)
         page("backups", "Backups", "externaldrive", .backups)

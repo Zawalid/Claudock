@@ -78,6 +78,35 @@ import ClaudeAccountsCore
         #expect(fromPlugin.isPlugin && fromPlugin.transport == "HTTP" && fromPlugin.accounts == ["alpha"])
     }
 
+    @Test func turningSeveralOffIsOneChangeWithOneUndo() async throws {
+        let s = try await make()
+        defer { s.box.cleanup() }
+        try put(s.cli.main, "skills/mine/SKILL.md", "---\nname: mine\n---\n")
+        let file = s.cli.main.appendingPathComponent("settings.json")
+        let before = try Data(contentsOf: file)
+        var undo: (@MainActor () -> Void)?
+        var said = ""
+        s.model.pluginFiles.sayWithUndo = { text, action in
+            said = text
+            undo = action
+        }
+        let plugin = UnusedItem(kind: .plugin, ref: "alpha@market", name: "alpha", adds: "", state: .unused, on: ["alpha"], present: ["alpha"])
+        let skill = UnusedItem(kind: .skill, ref: "mine", name: "mine", adds: "", state: .unused, on: ["alpha"], present: ["alpha"])
+        let server = UnusedItem(kind: .server, ref: "notes", name: "notes", adds: "", state: .unused, on: ["alpha"], present: ["alpha"])
+
+        await s.model.pluginFiles.turnOff([plugin, skill, server])
+
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect((object["enabledPlugins"] as? [String: Bool]) == ["alpha@market": false])
+        #expect((object["skillOverrides"] as? [String: String]) == ["mine": "off"])
+        #expect(said == "Turned off 2 items. Backed up first.")
+
+        let run = try #require(undo)
+        run()
+        await waitUntil { (try? Data(contentsOf: file)) == before }
+        #expect(try Data(contentsOf: file) == before)
+    }
+
     @Test func switchingAPluginOffWritesOnlyItsKeyAndUndoRestoresIt() async throws {
         let s = try await make()
         defer { s.box.cleanup() }

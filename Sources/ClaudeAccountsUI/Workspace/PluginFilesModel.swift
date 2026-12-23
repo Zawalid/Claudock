@@ -113,23 +113,41 @@ final class PluginFilesModel {
 
     /// Switches an installed plugin on or off for one account.
     func setEnabled(_ plugin: LibraryPlugin, account accountId: String, on: Bool) async {
-        await change(.plugin(id: plugin.id), named: plugin.name, account: accountId, on: on)
+        await change([Change(target: .plugin(id: plugin.id), name: plugin.name, account: accountId)], on: on)
     }
 
     /// Switches one of an account's own skills off, or back on.
     func setSkill(_ name: String, account accountId: String, on: Bool) async {
-        await change(.skill, named: name, account: accountId, on: on)
+        await change([Change(target: .skill, name: name, account: accountId)], on: on)
     }
 
-    private func change(_ target: Target, named name: String, account accountId: String, on: Bool) async {
-        guard let account = accounts().first(where: { $0.id == accountId }) else { return }
-        let label = account.label
-        let folder = account.cliConfigDir.map { Paths.expandTilde($0, home: dependencies.context.home) }
-            ?? (account.isDefault ? dependencies.context.home.appendingPathComponent(".claude").path : nil)
+    /// Switches the plugins and skills among `items` off in every account that runs them, as one change with one Undo.
+    /// MCP servers have no switch and are left alone.
+    func turnOff(_ items: [UnusedItem]) async {
+        let changes = items.flatMap { item -> [Change] in
+            guard item.kind != .server else { return [] }
+            let target: Target = item.kind == .plugin ? .plugin(id: item.ref) : .skill
+            return item.on.sorted().map { Change(target: target, name: item.name, account: $0) }
+        }
+        await change(changes, on: false)
+    }
+
+    private struct Change: Sendable {
+        var target: Target
+        var name: String
+        var account: String
+    }
+
+    private func change(_ changes: [Change], on: Bool) async {
+        let accounts = accounts()
+        let changes = changes.filter { change in accounts.contains { $0.id == change.account } }
+        guard let first = changes.first, let account = accounts.first(where: { $0.id == first.account }) else { return }
+        let items = Set(changes.map(\.name)).count
+        let what = changes.count == 1 ? "\(first.name) on \(account.label)" : Words.plural(items, "item")
         let context = dependencies.context
         var outcome: Outcome?
-        let refused = await dependencies.writeGate.perform("Switching \(name) on \(label)") {
-            outcome = await Self.execute(target, on: on, account: account, folder: folder, name: name, context: context)
+        let refused = await dependencies.writeGate.perform("Switching \(what)") {
+            outcome = await Self.execute(changes, on: on, accounts: accounts, what: what, context: context)
         }
         if let refused {
             say(refused)
@@ -149,29 +167,40 @@ final class PluginFilesModel {
     }
 
     @concurrent
-    private nonisolated static func execute(_ target: Target, on: Bool, account: AccountCopy, folder: String?, name: String, context: RunnerContext) async -> Outcome {
-        guard let folder else { return Outcome(message: "\(account.label) has no Claude Code folder. Nothing was changed.", stamp: nil, changed: false) }
+    private nonisolated static func execute(_ changes: [Change], on: Bool, accounts: [AccountCopy], what: String, context: RunnerContext) async -> Outcome {
+        // Every folder is checked before the first write: all of it happens, or none.
         let clis = RunningCLIs(lister: context.cliLister, home: context.home)
-        if clis.isRunning(configDir: folder) {
-            return Outcome(
-                message: "Quit the Claude Code sessions using \(RealLibrary.abbreviated(folder, home: context.home)) first (or their state cannot be read). Nothing was changed.",
-                stamp: nil, changed: false
-            )
+        for account in accounts where changes.contains(where: { $0.account == account.id }) {
+            let folder = account.cliConfigDir.map { Paths.expandTilde($0, home: context.home) }
+                ?? (account.isDefault ? context.home.appendingPathComponent(".claude").path : nil)
+            guard let folder else { return Outcome(message: "\(account.label) has no Claude Code folder. Nothing was changed.", stamp: nil, changed: false) }
+            if clis.isRunning(configDir: folder) {
+                return Outcome(
+                    message: "Quit the Claude Code sessions using \(RealLibrary.abbreviated(folder, home: context.home)) first (or their state cannot be read). Nothing was changed.",
+                    stamp: nil, changed: false
+                )
+            }
         }
         let session: BackupSession
         do { session = try BackupSession(root: context.backupsRoot, label: "plugins") } catch {
             return Outcome(message: error.localizedDescription + " Nothing was changed.", stamp: nil, changed: false)
         }
+        var done = 0
         do {
-            switch target {
-            case .plugin(let id): try setPluginEnabled(id, enabled: on, in: account, backup: session, home: context.home)
-            case .skill: try setSkillEnabled(name, enabled: on, in: account, backup: session, home: context.home)
+            for change in changes {
+                guard let account = accounts.first(where: { $0.id == change.account }) else { continue }
+                switch change.target {
+                case .plugin(let id): try setPluginEnabled(id, enabled: on, in: account, backup: session, home: context.home)
+                case .skill: try setSkillEnabled(change.name, enabled: on, in: account, backup: session, home: context.home)
+                }
+                done += 1
             }
             try session.finish()
-            return Outcome(message: "\(on ? "Turned on" : "Turned off") \(name) on \(account.label). Backed up first.", stamp: session.stamp, changed: true)
+            return Outcome(message: "\(on ? "Turned on" : "Turned off") \(what). Backed up first.", stamp: session.stamp, changed: true)
         } catch {
             try? session.finish()
-            return Outcome(message: error.localizedDescription, stamp: nil, changed: false)
+            let partly = done > 0 ? " Some were already switched: Undo puts them back." : ""
+            return Outcome(message: error.localizedDescription + partly, stamp: session.stamp, changed: done > 0)
         }
     }
 

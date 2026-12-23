@@ -31,6 +31,7 @@ struct SidebarView: View {
                     NavRow(title: "Plugins", symbol: "shippingbox", selected: model.selection == .plugins, badge: model.badge(.plugins)) { model.selection = .plugins }
                     NavRow(title: "MCP servers", symbol: "point.3.connected.trianglepath.dotted", selected: model.selection == .mcp, badge: model.badge(.mcp)) { model.selection = .mcp }
                     NavRow(title: "Instructions", symbol: "text.alignleft", selected: model.selection == .instructions) { model.selection = .instructions }
+                    NavRow(title: "Unused", symbol: "minus.circle", selected: model.selection == .unused, badge: model.badge(.unused)) { model.selection = .unused }
 
                     GroupTitle("Watch")
                     NavRow(title: "Usage", symbol: "chart.bar", selected: model.selection == .usage) { model.selection = .usage }

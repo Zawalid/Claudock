@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Unused (under Library): the plugins, skills and MCP servers that are switched on and that no Claude Code
+  conversation has called in 30 days, with a switch beside each one and "Turn off all" with one Undo. What works
+  without being called, or was added recently, is listed apart and never called unused.
 - Match the main account (All accounts): add the plugins and MCP servers it has to another account in one step, after
   a list of what will be added.
 - All accounts shows each account's own limit percentages, writes a shared token total once instead of under every

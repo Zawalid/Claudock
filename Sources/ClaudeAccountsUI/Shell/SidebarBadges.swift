@@ -8,6 +8,9 @@ extension AppModel {
         case .plugins:
             let count = workspace.library.plugins.filter { !$0.market && $0.hasUpdate && !$0.installedOn.isEmpty }.count
             return count > 0 ? SidebarBadge(text: "\(count)", kind: .count) : nil
+        case .unused:
+            let count = unusedItems.filter { $0.state == .unused }.count
+            return count > 0 ? SidebarBadge(text: "\(count)", kind: .count) : nil
         case .limits:
             // There are no percentages: the badge counts the accounts Claude said are out, and each group that shares its
             // conversations once when one of them was told of a limit.

@@ -38,9 +38,12 @@ public struct InstalledPluginInfo: Equatable, Sendable {
     public var installPath: String
     /// Switched on in this account's `settings.json`.
     public var enabled: Bool
+    /// When this account installed it, when the list says so.
+    public var installed: Date?
 
-    public init(id: String, name: String, marketplace: String, version: String, installPath: String, enabled: Bool) {
+    public init(id: String, name: String, marketplace: String, version: String, installPath: String, enabled: Bool, installed: Date? = nil) {
         self.id = id; self.name = name; self.marketplace = marketplace; self.version = version; self.installPath = installPath; self.enabled = enabled
+        self.installed = installed
     }
 }
 
@@ -82,10 +85,14 @@ public struct PluginContents: Equatable, Sendable {
     public var agents: [String]
     public var commands: [String]
     public var servers: [McpServerInfo]
+    /// It brings something that works without being called (a hook, an output style, a language server), so the
+    /// conversations cannot say whether it is used.
+    public var runsByItself: Bool
 
-    public init(name: String = "", description: String = "", version: String = "", author: String = "", skills: [String] = [], agents: [String] = [], commands: [String] = [], servers: [McpServerInfo] = []) {
+    public init(name: String = "", description: String = "", version: String = "", author: String = "", skills: [String] = [], agents: [String] = [], commands: [String] = [], servers: [McpServerInfo] = [], runsByItself: Bool = false) {
         self.name = name; self.description = description; self.version = version; self.author = author
         self.skills = skills; self.agents = agents; self.commands = commands; self.servers = servers
+        self.runsByItself = runsByItself
     }
 
     public var isEmpty: Bool { skills.isEmpty && agents.isEmpty && commands.isEmpty && servers.isEmpty }
@@ -197,7 +204,7 @@ public func readAccountPlugins(for account: AccountCopy, home: URL) -> AccountPl
             result.installed.append(InstalledPluginInfo(
                 id: id, name: parts[0], marketplace: parts.count > 1 ? parts[1] : "",
                 version: (entry["version"] as? String) ?? "", installPath: (entry["installPath"] as? String) ?? "",
-                enabled: enabled[id] == true
+                enabled: enabled[id] == true, installed: isoDate(entry["installedAt"])
             ))
         }
     }
@@ -258,7 +265,9 @@ public func readPluginContents(at path: String) -> PluginContents {
         name: (manifest["name"] as? String) ?? root.lastPathComponent, description: (manifest["description"] as? String) ?? "",
         version: (manifest["version"] as? String) ?? "", author: authorName(manifest["author"]),
         skills: names("skills", folders: true), agents: names("agents", folders: false), commands: names("commands", folders: false),
-        servers: servers.sorted { $0.name < $1.name }
+        servers: servers.sorted { $0.name < $1.name },
+        runsByItself: ["hooks", "outputStyles", "lspServers"].contains { manifest[$0] != nil }
+            || ["hooks/hooks.json", "output-styles", ".lsp.json", "themes", "monitors"].contains { fm.fileExists(atPath: root.appendingPathComponent($0).path) }
     )
 }
 

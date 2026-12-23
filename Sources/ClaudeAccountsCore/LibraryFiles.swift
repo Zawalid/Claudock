@@ -154,12 +154,22 @@ public struct LibrarySkillFile: Equatable, Sendable {
     /// The text of SKILL.md, cut at 64 KB.
     public var text: String
     public var modified: Date?
+    /// When the folder appeared.
+    public var added: Date? = nil
     /// The folder, `<cli>/skills/<name>`.
     public var path: String
     /// A link to somewhere else rather than a folder of its own.
     public var isLink: Bool
     /// The link leads nowhere.
     public var isBroken: Bool
+}
+
+extension LibrarySkillFile {
+    fileprivate func added(at date: Date?) -> LibrarySkillFile {
+        var copy = self
+        copy.added = date
+        return copy
+    }
 }
 
 /// One agent file of an account.
@@ -293,7 +303,7 @@ private func readSkills(in folder: String) -> [LibrarySkillFile] {
         return LibrarySkillFile(
             name: name, description: description, text: String(content.prefix(65_536)), modified: file.flatMap(modified) ?? modified(path),
             path: path, isLink: link, isBroken: false
-        )
+        ).added(at: (try? fm.attributesOfItem(atPath: path))?[.creationDate] as? Date)
     }
 }
 

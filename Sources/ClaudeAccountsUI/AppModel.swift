@@ -11,7 +11,7 @@ public enum Selection: Hashable, Sendable {
     case sessions
     case projects
     case project(String)
-    case skills, agents, plugins, mcp, instructions
+    case skills, agents, plugins, mcp, instructions, unused
     case usage, limits
     case backups, activity, health
     case settings
@@ -30,6 +30,7 @@ public enum Selection: Hashable, Sendable {
         case .plugins: return "plugins"
         case .mcp: return "mcp"
         case .instructions: return "instructions"
+        case .unused: return "unused"
         case .usage: return "usage"
         case .limits: return "limits"
         case .backups: return "backups"
@@ -42,7 +43,7 @@ public enum Selection: Hashable, Sendable {
     public init?(storageValue: String) {
         let simple: [String: Selection] = [
             "home": .home, "overview": .overview, "sessions": .sessions, "projects": .projects, "skills": .skills,
-            "agents": .agents, "plugins": .plugins, "mcp": .mcp, "instructions": .instructions, "usage": .usage,
+            "agents": .agents, "plugins": .plugins, "mcp": .mcp, "instructions": .instructions, "unused": .unused, "usage": .usage,
             "limits": .limits, "backups": .backups, "activity": .activity, "health": .health, "settings": .settings,
         ]
         if let value = simple[storageValue] {
@@ -182,6 +183,13 @@ public final class AppModel {
                     await pluginFiles.reload()
                 }
             }
+            if selection == .unused {
+                Task {
+                    await libraryFiles.reload()
+                    await pluginFiles.reload()
+                    await toolUse.reload()
+                }
+            }
             if selection == .usage || selection == .home || selection == .limits {
                 Task {
                     await usageFiles.reload(maxAge: 60)
@@ -221,6 +229,7 @@ public final class AppModel {
     let pluginFiles: PluginFilesModel
     /// Usage counted from the accounts' transcripts.
     let usageFiles: UsageFilesModel
+    let toolUse: ToolUseModel
     /// Activity, read from the backup folders every change leaves behind.
     let safetyFiles: SafetyFilesModel
     /// The account whose Bring in now dialog is open.
@@ -282,6 +291,7 @@ public final class AppModel {
         sessionFiles = SessionFilesModel(dependencies: dependencies, store: workspace.sessions)
         pluginFiles = PluginFilesModel(dependencies: dependencies, store: workspace.library, sessions: workspace.sessions)
         usageFiles = UsageFilesModel(dependencies: dependencies, store: workspace.watch)
+        toolUse = ToolUseModel(dependencies: dependencies)
         safetyFiles = SafetyFilesModel(dependencies: dependencies, store: workspace.safety)
         libraryFiles.accounts = { [weak self] in self?.accounts ?? [] }
         libraryFiles.say = { [weak self] text in self?.notify(text) }
@@ -295,6 +305,7 @@ public final class AppModel {
         pluginFiles.say = { [weak self] text in self?.notify(text) }
         pluginFiles.sayWithUndo = { [weak self] text, undo in self?.notify(text, actionLabel: "Undo", run: undo) }
         usageFiles.accounts = { [weak self] in self?.accounts ?? [] }
+        toolUse.accounts = { [weak self] in self?.accounts ?? [] }
         safetyFiles.accounts = { [weak self] in self?.accounts ?? [] }
         safetyFiles.snapshots = { [weak self] in self?.backups.snapshots ?? [] }
         safetyFiles.name = { [weak self] id in self?.accountLabel(id) ?? id }
@@ -989,7 +1000,11 @@ public final class AppModel {
         Task { await libraryFiles.reload() }
         Task { await sessionFiles.reload(maxAge: 20) }
         Task { await pluginFiles.reload() }
-        Task { await usageFiles.reload(maxAge: 120) }
+        // One after the other: a first read of a long history should not slow the numbers on screen.
+        Task {
+            await usageFiles.reload(maxAge: 120)
+            await toolUse.reload(maxAge: 600)
+        }
         Task { await loadAccountFacts() }
         // The checks and the activity list name accounts, so they are worked out again once these are known.
         if accountsChanged {
