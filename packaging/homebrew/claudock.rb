@@ -14,7 +14,5 @@ cask "claudock" do
   app "Claudock.app"
 
   # Claudock's own folder holds the list of accounts and backups of files it changed, so it is left in place.
-  zap trash: [
-    "~/Library/Preferences/com.zawalid.claude-accounts.plist",
-  ]
+  zap trash: "~/Library/Preferences/com.zawalid.claude-accounts.plist"
 end

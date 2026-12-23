@@ -125,7 +125,7 @@ jobs:
           {
             echo
             echo "### Install"
-            echo "Download the DMG and drag Claudock to Applications, or run \`brew install --cask zawalid/claudock/claudock\`."
+            echo "Download the DMG and drag Claudock to Applications, or with Homebrew run \`brew trust zawalid/claudock\`, then \`brew install --cask zawalid/claudock/claudock\`."
             echo "SHA-256: \`$(cut -d' ' -f1 "build/Claudock-$VERSION.dmg.sha256")\`"
           } >> build/notes.md
 

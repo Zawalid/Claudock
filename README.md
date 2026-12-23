@@ -15,11 +15,11 @@ Download `Claudock.dmg` from the [latest release](https://github.com/Zawalid/Cla
 With Homebrew:
 
 ```bash
-brew tap zawalid/claudock
+brew trust zawalid/claudock
 ```
 
 ```bash
-brew install --cask claudock
+brew install --cask zawalid/claudock/claudock
 ```
 
 ## What it does
