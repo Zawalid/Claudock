@@ -11,10 +11,6 @@
 - Limits, What used it: which conversations filled each account's 5 hours or week, as estimates. The menu bar shows
   the three that used most of the 5 hours, and Settings can hide them. With too few readings it lists shares of
   tokens, and says so.
-- Fixed: a reload asked for just as the one before it was ending could be dropped, leaving a page on old numbers.
-
-## [0.2.0] - 2026-12-23
-
 - Unused (under Library): the plugins, skills and MCP servers that are switched on and that Claude Code has not used
   in 30 days (going by its own counts and by your conversations), with a switch beside each one and "Turn off all" with one Undo. What works
   without being called, or was added recently, is listed apart and never called unused.
@@ -58,6 +54,7 @@
 - Small windows: the agents page no longer runs off the side, and the account, project, sessions, plugins, MCP server,
   limits, usage and settings pages stack or narrow instead of cutting words short or overlapping.
 - Counts are worded properly ("1 marketplace", "1 session"), and a conversation that ran for days says so in days.
+- A reload asked for just as the one before it was ending could be dropped, leaving a page on old numbers.
 
 ## [0.1.1] - 2026-12-22
 
