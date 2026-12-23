@@ -117,6 +117,8 @@ final class WatchStore {
     var limitEvents: [LimitEvent] = []
     /// What each account's Claude app last read of its plan limits.
     var plan: [String: PlanReading] = [:]
+    /// What filled each account's two main windows, shared out between its conversations.
+    var breakdowns: [String: [BreakdownWindow: LimitBreakdown]] = [:]
     /// The newest answer of each account.
     var lastAnswer: [String: Date] = [:]
     /// Accounts whose conversations are one folder, so what they used and which of them hit a limit cannot be told apart.
@@ -172,6 +174,7 @@ final class WatchStore {
         limitEvents = []
         lastAnswer = [:]
         plan = [:]
+        breakdowns = [:]
         usageDays = []
         pinnedDay = nil
     }

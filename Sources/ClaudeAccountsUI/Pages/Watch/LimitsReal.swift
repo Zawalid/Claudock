@@ -21,6 +21,7 @@ struct LimitsReal: View {
                     .font(.system(size: 12.5)).foregroundStyle(Tone.faint).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
             rightNow(now: now).padding(.top, 30)
+            LimitBreakdownSection(model: model).padding(.top, 40)
             history(now: now).padding(.top, 40)
             WatchFootnote(text: "Percentages are what each account's Claude app last read and saved on this Mac, so they are as new as the last time that app was open. Reset times are worked out from that history and are approximate, unless a limit message gave the exact time. Tokens are counted from the conversation logs: they miss anything done on claude.ai or on another computer.")
                 .padding(.top, 36)

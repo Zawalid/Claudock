@@ -193,7 +193,8 @@ public final class AppModel {
             if selection == .usage || selection == .home || selection == .limits {
                 Task {
                     await usageFiles.reload(maxAge: 60)
-                    if selection == .usage { await sessionFiles.reload(maxAge: 30) }
+                    // Both name conversations.
+                    if selection == .usage || selection == .limits { await sessionFiles.reload(maxAge: 30) }
                 }
             }
             if selection == .activity || selection == .backups || selection == .home {

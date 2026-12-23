@@ -288,3 +288,22 @@ extension AppModel {
         }
     }
 }
+
+extension AppModel {
+    /// What filled one of an account's windows, with each conversation named.
+    func breakdownCard(_ accountId: String, window: BreakdownWindow) -> BreakdownCard {
+        let watch = workspace.watch
+        let names = Dictionary(
+            workspace.sessions.sessions.filter { !$0.cliId.isEmpty }.map { ($0.cliId, BreakdownName(title: $0.title, project: $0.project, sessionId: $0.id)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        // The first of a shared pair lists the tokens for both, unless it has its own readings to show instead.
+        let first = watch.group(of: accountId).first ?? accountId
+        let listedThere = first != accountId && watch.breakdowns[first]?[window]?.method == .tokens
+        return RealBreakdown.card(
+            watch.breakdowns[accountId]?[window], window: window, names: names,
+            sharedWith: watch.group(of: accountId).filter { $0 != accountId }.map { accountLabel($0) },
+            counted: !listedThere
+        )
+    }
+}

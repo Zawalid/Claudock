@@ -55,6 +55,7 @@ struct MenuBarSettingsPage: View {
                     MenuBarChoice(selection: $settings.menuBar.sessionCount, options: MenuBarLook.sessionCounts.map { ($0, "\($0)") })
                 }
                 switchRow("Offer the other account", $settings.menuBar.moveAdvice, off: !settings.menuBar.sessions)
+                switchRow("What used the 5 hours", $settings.menuBar.breakdown)
                 switchRow("Projects", $settings.menuBar.projects)
                 switchRow("Tokens", $settings.menuBar.tokens)
                 switchRow("Week estimate", $settings.menuBar.weekEstimate)

@@ -69,10 +69,11 @@ final class LibraryFilesModel {
                 self.reloadAgain = false
                 await self.readOnce()
             } while self?.reloadAgain == true
+            // Cleared here, with no pause after the last look at the flag: a call made in between would be dropped.
+            self?.reloadTask = nil
         }
         reloadTask = task
         await task.value
-        reloadTask = nil
     }
 
     private func readOnce() async {

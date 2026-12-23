@@ -142,6 +142,40 @@ private struct MenuBarMoveCard: View {
     }
 }
 
+// MARK: - What used the 5 hours
+
+private struct MenuBarUsedMost: View {
+    let model: AppModel
+    let card: BreakdownCard
+    let showWindow: () -> Void
+
+    var body: some View {
+        let rows = Array(card.rows.filter { $0.kind == .conversation }.prefix(3))
+        if !rows.isEmpty {
+            MenuBarSectionTitle(title: "Used most", detail: card.byTokens ? "5 hours, by tokens" : "of the 5 hours")
+            VStack(spacing: 7) {
+                ForEach(rows) { row in
+                    Button {
+                        showWindow()
+                        if let session = row.open { model.openSession(session) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(row.title).lineLimit(1).truncationMode(.tail)
+                            Spacer(minLength: 4)
+                            Text("\(row.percent)%").foregroundStyle(MenuBarInk.dim).monospacedDigit()
+                        }
+                        .font(.system(size: 12))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(row.detail)
+                }
+            }
+            .menuBarCard()
+        }
+    }
+}
+
 // MARK: - Projects and tokens
 
 /// Where the week's tokens went: one bar in the projects' colours, and what each colour is.
@@ -261,6 +295,9 @@ struct MenuBarAccountPage: View {
         VStack(alignment: .leading, spacing: 10) {
             MenuBarAccountHead(model: model, card: card, showWindow: showWindow)
             MenuBarLimitsCard(space: space, look: look)
+            if look.breakdown, model.sessionFiles.loaded {
+                MenuBarUsedMost(model: model, card: model.breakdownCard(card.id, window: .five), showWindow: showWindow)
+            }
             if look.sessions {
                 MenuBarSessions(
                     model: model, preferred: card.id, page: card.id, colors: colors, showAll: showConversations, showWindow: showWindow

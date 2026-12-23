@@ -39,10 +39,11 @@ final class UsageFilesModel {
                 self.again = false
                 await self.readOnce()
             } while self?.again == true
+            // Cleared here, with no pause after the last look at the flag: a call made in between would be dropped.
+            self?.task = nil
         }
         task = work
         await work.value
-        task = nil
     }
 
     private func readOnce() async {
@@ -59,6 +60,8 @@ final class UsageFilesModel {
         let scan = await Self.scan(accounts: accounts, home: home, since: since, cache: cache)
         let counted = await Self.count(scan, accounts: accounts.map(\.id), now: now)
         store.loadMeasured(counted.days, events: counted.events, lastAnswer: counted.lastAnswer, shared: scan.shared, plan: plan)
+        let breakdowns = await Self.breakdowns(scan, plan: plan, accounts: accounts, home: home, now: now)
+        if store.breakdowns != breakdowns { store.breakdowns = breakdowns }
         lastRead = now
     }
 
@@ -70,6 +73,29 @@ final class UsageFilesModel {
         (RealUsage.days(from: scan.records, accounts: accounts, now: now),
          RealUsage.events(from: scan.hits, accounts: accounts),
          RealUsage.lastAnswers(from: scan.records, accounts: accounts))
+    }
+
+    /// Accounts that share their conversations share the answers; each keeps its own readings.
+    @concurrent
+    private nonisolated static func breakdowns(
+        _ scan: UsageScan, plan: [String: PlanReading], accounts: [AccountCopy], home: URL, now: Date
+    ) async -> [String: [BreakdownWindow: LimitBreakdown]] {
+        var result: [String: [BreakdownWindow: LimitBreakdown]] = [:]
+        for account in accounts {
+            let owner = scan.shared.first { $0.contains(account.id) }?.first ?? account.id
+            let records = scan.records.filter { $0.account == owner }
+            let folder = URL(fileURLWithPath: Paths.expandTilde(account.dataDir, home: home), isDirectory: true)
+            let history = PlanUsageFile.history(dataDir: folder) ?? PlanHistory()
+            for window in BreakdownWindow.allCases {
+                let reading = window == .five ? plan[account.id]?.fiveHour : plan[account.id]?.week
+                let start = RealBreakdown.start(resetsAt: reading?.resetsAt, window: window, now: now)
+                result[account.id, default: [:]][window] = limitBreakdown(
+                    records: records, samples: window == .five ? history.fiveHour : history.week,
+                    start: start.time, startKnown: start.known, now: Int(now.timeIntervalSince1970)
+                )
+            }
+        }
+        return result
     }
 
     @concurrent

@@ -5,6 +5,10 @@
 - Backups, Terminal conversations: choose how long Claude Code keeps the conversations started in Terminal (30 days
   unless changed, after which it deletes them), for every account at once, with Undo. Conversations from the Claude
   app are kept whatever this says.
+- Limits, What used it: which conversations filled each account's 5 hours or week, as estimates. The menu bar shows
+  the three that used most of the 5 hours, and Settings can hide them. With too few readings it lists shares of
+  tokens, and says so.
+- Fixed: a reload asked for just as the one before it was ending could be dropped, leaving a page on old numbers.
 
 ## [0.2.0] - 2026-12-23
 

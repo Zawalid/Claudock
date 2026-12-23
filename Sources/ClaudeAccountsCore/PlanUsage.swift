@@ -63,12 +63,34 @@ public enum PlanUsageFile {
         return reading(from: data, now: now)
     }
 
-    public static func reading(from data: Data, now: Date) -> PlanReading? {
+    /// Every reading the file holds, for sharing a window out. Nil when the file is not there or not understood.
+    public static func history(dataDir: URL) -> PlanHistory? {
+        let url = dataDir.appendingPathComponent(name)
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= sizeLimit,
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        return history(from: data)
+    }
+
+    public static func history(from data: Data) -> PlanHistory? {
+        guard let samples = current(data) else { return nil }
+        func list(_ key: String) -> [PlanSample] {
+            samples.compactMap { sample in sample.u[key].map { PlanSample(time: Int(sample.t / 1000), percent: $0) } }
+        }
+        return PlanHistory(fiveHour: list("fh"), week: list("sd"))
+    }
+
+    /// The samples of the organisation signed in to now, oldest first. The folder can have been signed in to more than
+    /// one; only the newest sample's is the current one.
+    private static func current(_ data: Data) -> [Sample]? {
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.version == 2,
               let newest = file.samples.max(by: { $0.t < $1.t })
         else { return nil }
-        // The folder can have been signed in to more than one organisation; only the newest one is now.
-        let samples = file.samples.filter { $0.org == newest.org }.sorted { $0.t < $1.t }
+        return file.samples.filter { $0.org == newest.org }.sorted { $0.t < $1.t }
+    }
+
+    public static func reading(from data: Data, now: Date) -> PlanReading? {
+        guard let samples = current(data), let newest = samples.last else { return nil }
         let taken = newest.date
         var reading = PlanReading(takenAt: taken)
 

@@ -99,6 +99,56 @@ private func answer(_ id: String, at date: Date, output: Int, model: String = "c
         #expect(csv.hasPrefix("date,account,tokens_thousands\n") && csv.split(separator: "\n").count == 3)
     }
 
+    @Test func aWindowIsSharedOutBetweenTheConversationsThatFilledIt() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let cli = try box.writeCLIFolders()
+        let now = box.dependencies().now()
+        try put(cli.main, "projects/p/s1.jsonl", answer("m1", at: now.addingTimeInterval(-3_300), output: 3_000))
+        try put(cli.main, "projects/p/s2.jsonl", answer("m2", at: now.addingTimeInterval(-1_200), output: 1_000))
+        // The window began between the first two readings: it was at nothing, then rose twice.
+        func sample(_ ago: Double, _ five: Int) -> String {
+            #"{"t":\#(Int((now.timeIntervalSince1970 - ago) * 1000)),"org":"o","u":{"fh":\#(five),"sd":5}}"#
+        }
+        let readings = [sample(4_200, 0), sample(3_600, 1), sample(2_700, 9), sample(1_800, 9), sample(900, 12)]
+        try put(URL(fileURLWithPath: cli.alpha.dataDir), "plan-usage-history.json", #"{"version":2,"samples":[\#(readings.joined(separator: ","))]}"#)
+
+        let model = AppModel(dependencies: box.dependencies())
+        await model.refresh()
+        await model.usageFiles.reload()
+
+        let breakdown = try #require(model.workspace.watch.breakdowns["alpha"]?[.five])
+        #expect(breakdown.method == .measured)
+        #expect(breakdown.total == 12)
+        #expect(breakdown.shares.map(\.session) == ["s1", "s2"])
+        #expect(breakdown.shares.map(\.points) == [8, 3])
+        #expect(breakdown.elsewhere == 1)
+        #expect(model.breakdownCard("alpha", window: .five).rows.map(\.percent) == [8, 3, 1])
+    }
+
+    @Test func theSecondOfASharedPairListsTheTokensWhenTheFirstDoesNot() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let cli = try box.writeCLIFolders()
+        try FileManager.default.createSymbolicLink(atPath: cli.copy.appendingPathComponent("projects").path, withDestinationPath: "../.claude/projects")
+        let now = box.dependencies().now()
+        try put(cli.main, "projects/p/s1.jsonl", answer("m1", at: now.addingTimeInterval(-600), output: 3_000))
+        func sample(_ ago: Double, _ five: Int) -> String {
+            #"{"t":\#(Int((now.timeIntervalSince1970 - ago) * 1000)),"org":"o","u":{"fh":\#(five),"sd":5}}"#
+        }
+        // Only the first has readings.
+        try put(URL(fileURLWithPath: cli.alpha.dataDir), "plan-usage-history.json", #"{"version":2,"samples":[\#(sample(900, 0)),\#(sample(300, 4))]}"#)
+
+        let model = AppModel(dependencies: box.dependencies())
+        await model.refresh()
+        await model.usageFiles.reload()
+
+        #expect(model.breakdownCard("alpha", window: .five).byTokens == false)
+        let beta = model.breakdownCard("beta", window: .five)
+        #expect(beta.byTokens)
+        #expect(beta.rows.map(\.percent) == [100])
+    }
+
     @Test func terminalConversationsAreListedAndUsageIsMeasuredPerProject() async throws {
         let box = try UIBox()
         defer { box.cleanup() }

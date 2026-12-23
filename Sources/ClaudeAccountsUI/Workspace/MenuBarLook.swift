@@ -14,6 +14,8 @@ struct MenuBarLook: Codable, Equatable, Sendable {
     var sessions = true
     var sessionCount = 3
     var projects = true
+    /// The conversations that used most of an account's 5 hours.
+    var breakdown = true
     var tokens = true
     var weekEstimate = true
     var moveAdvice = true
@@ -37,6 +39,7 @@ struct MenuBarLook: Codable, Equatable, Sendable {
         sessions = read(.sessions, base.sessions)
         sessionCount = read(.sessionCount, base.sessionCount)
         projects = read(.projects, base.projects)
+        breakdown = read(.breakdown, base.breakdown)
         tokens = read(.tokens, base.tokens)
         weekEstimate = read(.weekEstimate, base.weekEstimate)
         moveAdvice = read(.moveAdvice, base.moveAdvice)
