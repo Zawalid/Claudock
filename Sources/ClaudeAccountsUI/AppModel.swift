@@ -199,6 +199,7 @@ public final class AppModel {
             if selection == .activity || selection == .backups || selection == .home {
                 Task {
                     if selection == .home { await backups.load() }
+                    if selection == .backups { await pluginFiles.reload() }
                     await safetyFiles.reload(maxAge: 5)
                     if selection == .home { await runHealthChecks(refreshFirst: false) }
                 }

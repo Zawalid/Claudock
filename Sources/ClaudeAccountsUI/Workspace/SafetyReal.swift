@@ -58,6 +58,7 @@ enum ActivityReal {
         case "install-shim", "install-cli": lines.append("The Terminal tool this set up is taken out again. Your shell file is not touched.")
         case "restore": lines.append("The files that were restored go back to how they were just before the restore.")
         case "plugins": lines.append("The plugin settings go back to how they were before this change.")
+        case "retention": lines.append("How long Claude Code keeps conversations goes back to what it was.")
         default:
             if item.isUndoCopy { lines.append("The versions the undo replaced are put back.") }
             else if kind == .bring { lines.append("The conversations brought in are taken out again. Where they came from is not touched.") }
@@ -101,6 +102,7 @@ enum ActivityReal {
         case "import-legacy": return (.add, "Imported the old setup")
         case "install-shim", "install-cli": return (.terminal, "Set up the Terminal command")
         case "plugins": return (.plugin, "Changed plugins" + on)
+        case "retention": return (.settings, "Changed how long conversations are kept" + on)
         case "restore": return (.backup, "Restored from a backup" + on)
         default: break
         }

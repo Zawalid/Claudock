@@ -152,6 +152,66 @@ import ClaudeAccountsCore
         #expect(s.model.toast?.contains("not a file") == true)
     }
 
+    private func days(_ folder: URL) throws -> Int? {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("settings.json"))) as? [String: Any]
+        return object?["cleanupPeriodDays"] as? Int
+    }
+
+    @Test func keepingConversationsLongerIsOneChangeForEveryAccount() async throws {
+        let s = try await make()
+        defer { s.box.cleanup() }
+        let before = try Data(contentsOf: s.cli.main.appendingPathComponent("settings.json"))
+        #expect(s.model.pluginFiles.retention == ["alpha": .standard, "beta": .standard])
+
+        await s.model.pluginFiles.setRetention(days: 365)
+
+        #expect(try days(s.cli.main) == 365)
+        #expect(try days(s.cli.copy) == 365)
+        #expect(s.model.pluginFiles.retention == ["alpha": .days(365), "beta": .days(365)])
+        #expect(s.model.toast == "Claude Code now keeps conversations for 1 year. Backed up first.")
+
+        s.model.runToastAction()
+        await waitUntil { s.model.pluginFiles.retention["alpha"] == .standard }
+        #expect(try Data(contentsOf: s.cli.main.appendingPathComponent("settings.json")) == before)
+        #expect(try days(s.cli.copy) == nil)
+    }
+
+    @Test func anAccountThatAlreadyKeepsThatLongIsNotTouchedAndMayBeRunning() async throws {
+        let s = try await make()
+        defer { s.box.cleanup() }
+        try put(s.cli.main, "settings.json", #"{"cleanupPeriodDays":365}"#)
+        let before = try Data(contentsOf: s.cli.main.appendingPathComponent("settings.json"))
+        s.lister.set(["77 claude CLAUDE_CONFIG_DIR=\(s.cli.main.path)"])
+
+        await s.model.pluginFiles.setRetention(days: 365)
+
+        #expect(try days(s.cli.copy) == 365)
+        #expect(try Data(contentsOf: s.cli.main.appendingPathComponent("settings.json")) == before)
+    }
+
+    @Test func aRunningSessionRefusesTheWholeRetentionChange() async throws {
+        let s = try await make()
+        defer { s.box.cleanup() }
+        s.lister.set(["77 claude CLAUDE_CONFIG_DIR=\(s.cli.copy.path)"])
+
+        await s.model.pluginFiles.setRetention(days: 90)
+
+        #expect(try days(s.cli.main) == nil)
+        #expect(try days(s.cli.copy) == nil)
+        #expect(s.model.toast?.contains("Quit the Claude Code sessions") == true)
+    }
+
+    @Test func anUnreadableSettingsFileIsLeftAloneWhileTheOthersChange() async throws {
+        let s = try await make()
+        defer { s.box.cleanup() }
+        try Data("{ broken".utf8).write(to: s.cli.copy.appendingPathComponent("settings.json"))
+
+        await s.model.pluginFiles.setRetention(days: 90)
+
+        #expect(try days(s.cli.main) == 90)
+        #expect(try String(contentsOf: s.cli.copy.appendingPathComponent("settings.json"), encoding: .utf8) == "{ broken")
+    }
+
     @Test func theOtherAccountIsOfferedTheMainOnesServersAndTheMainOneNothing() async throws {
         let setup = try await make()
         defer { setup.box.cleanup() }

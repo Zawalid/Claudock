@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Backups, Terminal conversations: choose how long Claude Code keeps the conversations started in Terminal (30 days
+  unless changed, after which it deletes them), for every account at once, with Undo. Conversations from the Claude
+  app are kept whatever this says.
+
 ## [0.2.0] - 2026-12-23
 
 - Unused (under Library): the plugins, skills and MCP servers that are switched on and that Claude Code has not used

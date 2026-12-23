@@ -28,7 +28,7 @@ brew install --cask claudock
 - **Conversations and projects:** one list across accounts, with the transcript, and Resume in the desktop app or Terminal.
 - **Limits:** the 5 hour and weekly percentages of every account, in the window, in the menu bar and as optional notifications.
 - **Library:** skills, agents, plugins, MCP servers and instructions in one place, and which of them your conversations never use.
-- **Safety:** backups before every change, undo, optional daily backups, and a health page.
+- **Safety:** backups before every change, undo, optional daily backups, and a health page. You choose how long Claude Code keeps Terminal conversations, which it deletes after 30 days unless told otherwise.
 
 ## What it changes on your Mac
 
@@ -37,6 +37,7 @@ Claudock works on the files Claude keeps, so it is worth knowing which:
 - the data folders of your accounts under `~/Library/Application Support`, and the Claude Code folders (`~/.claude` and one per extra account)
 - a small launcher app per extra account in `~/Applications`
 - `~/.zshrc`, only the block of account commands, when you ask for it
+- each account's Claude Code `settings.json`, only when you switch a skill or plugin or change how long conversations are kept
 - its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings, backups of what it changed, and under `cache/` what it last read from your conversations (their first line, counts and token numbers, readable only by you; delete it at any time)
 
 It refuses to write into an account that is open, backs up what it replaces, and moves what it removes to the Trash. Still, this is young software: use Back up now before your first changes.

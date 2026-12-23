@@ -784,6 +784,61 @@ private struct LibraryBox {
         #expect(readAccountPlugins(for: box.mainCopy, home: box.home).installed.first?.enabled == true)
     }
 
+    @Test func readsHowLongConversationsAreKept() throws {
+        let box = try LibraryBox()
+        defer { box.cleanUp() }
+        #expect(readRetention(for: box.mainCopy, home: box.home) == .standard)
+        for (text, expected) in [
+            (#"{"theme":"dark"}"#, Retention.standard), (#"{"cleanupPeriodDays":90}"#, .days(90)), (#"{"cleanupPeriodDays":0}"#, .notValid),
+            (#"{"cleanupPeriodDays":"30"}"#, .notValid), (#"{"cleanupPeriodDays":true}"#, .notValid), (#"{"cleanupPeriodDays":1.5}"#, .notValid),
+            ("{ not json", .unreadable),
+        ] {
+            try box.put(box.main, "settings.json", text)
+            #expect(readRetention(for: box.mainCopy, home: box.home) == expected, "\(text)")
+        }
+        let folderless = AccountCopy(id: "bare", label: "Bare", badge: "B", isDefault: false, dataDir: "/x/bare", cliConfigDir: nil)
+        #expect(readRetention(for: folderless, home: box.home) == nil)
+    }
+
+    @Test func settingRetentionWritesOnlyThatKeyAndCanBeUndone() throws {
+        let box = try LibraryBox()
+        defer { box.cleanUp() }
+        try box.put(box.main, "settings.json", #"{"theme":"dark"}"#)
+        let file = box.main.appendingPathComponent("settings.json")
+        let before = try Data(contentsOf: file)
+        let session = try box.session()
+
+        try setRetention(days: 365, in: box.mainCopy, backup: session, home: box.home)
+        try session.finish()
+
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(object["theme"] as? String == "dark")
+        #expect(object["cleanupPeriodDays"] as? Int == 365)
+        let report = try undo(
+            stamp: session.stamp, root: box.backups, running: RunningCopies(lister: FixedLister(output: [])), copies: [box.mainCopy], remover: { _ in }
+        )
+        #expect(report.failed == 0)
+        #expect(try Data(contentsOf: file) == before)
+    }
+
+    @Test func goingBackToTheDefaultRemovesTheKeyAndWritesNothingWhenThereIsNone() throws {
+        let box = try LibraryBox()
+        defer { box.cleanUp() }
+        let session = try box.session()
+
+        #expect(try setRetention(days: nil, in: box.mainCopy, backup: session, home: box.home).changed.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: box.main.appendingPathComponent("settings.json").path))
+
+        try box.put(box.main, "settings.json", #"{"cleanupPeriodDays":90,"theme":"dark"}"#)
+        try setRetention(days: nil, in: box.mainCopy, backup: session, home: box.home)
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: box.main.appendingPathComponent("settings.json"))) as? [String: Any])
+        #expect(object.keys.sorted() == ["theme"])
+
+        try box.put(box.main, "settings.json", "{ not json")
+        #expect(throws: LibraryError.self) { try setRetention(days: 90, in: box.mainCopy, backup: session, home: box.home) }
+        #expect(try String(contentsOf: box.main.appendingPathComponent("settings.json"), encoding: .utf8) == "{ not json")
+    }
+
     @Test func switchingCreatesTheFileOnceAndRefusesBrokenOrLinkedFiles() throws {
         let box = try LibraryBox()
         defer { box.cleanUp() }

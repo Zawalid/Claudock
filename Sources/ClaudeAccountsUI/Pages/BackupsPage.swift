@@ -23,6 +23,12 @@ struct BackupsPage: View {
         ByteCountFormatter.string(fromByteCount: backups.snapshots.reduce(0) { $0 + $1.totalBytes }, countStyle: .file)
     }
 
+    private var retentionRow: RetentionRow? {
+        RealRetention.build(model.accounts.compactMap { account in
+            model.pluginFiles.retention[account.id].map { (account.label, $0) }
+        })
+    }
+
     private var writesOff: Bool { backups.isBusy || model.writeGate.isHeld }
     private var backUpOff: Bool { writesOff || !backups.hasSomethingToBackUp }
     private var backUpOffReason: String? {
@@ -229,6 +235,21 @@ struct BackupsPage: View {
             }
         }
         .padding(.top, 4)
+
+        if let row = retentionRow {
+            SectionHead("Terminal conversations").padding(.top, 34)
+            SettingRow(title: "Claude Code keeps them for", detail: row.detail, first: true) {
+                Picker(
+                    "Claude Code keeps them for",
+                    selection: Binding(get: { row.selected ?? 0 }, set: { days in Task { await model.pluginFiles.setRetention(days: days) } })
+                ) {
+                    if row.selected == nil { Text(row.prompt).tag(0) }
+                    ForEach(row.choices, id: \.days) { Text($0.title).tag($0.days) }
+                }
+                .labelsHidden().pickerStyle(.menu).fixedSize().disabled(model.writeGate.isHeld).reason(model.writeGate.busyReason)
+            }
+            .padding(.top, 4)
+        }
 
         if !backups.accounts.isEmpty {
             SectionHead("Accounts to back up").padding(.top, 34)

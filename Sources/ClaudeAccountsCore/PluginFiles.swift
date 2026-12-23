@@ -299,11 +299,76 @@ public func setSkillEnabled(_ name: String, enabled: Bool, in account: AccountCo
 }
 
 /// Sets or removes one entry of one object in the account's `settings.json`.
-///
-/// Refuses when the file is a link (it would change another account too), when it exists but is not valid JSON, and
-/// when the object is not an object. The file is backed up first; a file that did not exist is recorded as added.
-/// Keys are written sorted and indented, as Claude Code writes them.
 private func setSetting(_ name: String, to value: Any?, in section: String, of account: AccountCopy, backup: BackupSession, home: URL) throws -> LibraryWriteResult {
+    try editSettings(of: account, backup: backup, home: home) { settings in
+        var map: [String: Any] = [:]
+        if let current = settings[section] {
+            guard let object = current as? [String: Any] else { throw LibraryError.notAFile("\(section) in settings.json") }
+            map = object
+        }
+        // Nothing to remove: the file is left as it is.
+        if value == nil, map[name] == nil { return false }
+        map[name] = value
+        settings[section] = map.isEmpty ? nil : map
+        return true
+    }
+}
+
+// MARK: - How long conversations are kept
+
+/// How long Claude Code keeps an account's conversations from Terminal: `cleanupPeriodDays` in its `settings.json`.
+/// The Claude app's own conversations are not deleted by it.
+public enum Retention: Equatable, Sendable {
+    /// Nothing is written, so Claude Code's own 30 days apply.
+    case standard
+    case days(Int)
+    /// Written, but not a whole number of at least 1, which Claude Code does not accept.
+    case notValid
+    /// `settings.json` is there and cannot be read as JSON.
+    case unreadable
+
+    public static let standardDays = 30
+
+    /// The number of days that applies, when one can be told.
+    public var effectiveDays: Int? {
+        switch self {
+        case .standard: Self.standardDays
+        case .days(let days): days
+        case .notValid, .unreadable: nil
+        }
+    }
+}
+
+private let retentionKey = "cleanupPeriodDays"
+
+/// Nil when the account has no Claude Code folder.
+public func readRetention(for account: AccountCopy, home: URL) -> Retention? {
+    guard let folder = cliFolder(of: account, home: home) else { return nil }
+    let url = folder.appendingPathComponent("settings.json")
+    guard FileManager.default.fileExists(atPath: url.path) else { return .standard }
+    guard let settings = jsonObject(at: url, limit: 5_000_000) else { return .unreadable }
+    guard let value = settings[retentionKey] else { return .standard }
+    // JSON's true and false arrive as numbers too.
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), let days = value as? Int, days >= 1 else { return .notValid }
+    return .days(days)
+}
+
+/// Writes how long the account keeps conversations; nil goes back to Claude Code's own 30 days by removing the line.
+@discardableResult
+public func setRetention(days: Int?, in account: AccountCopy, backup: BackupSession, home: URL) throws -> LibraryWriteResult {
+    try editSettings(of: account, backup: backup, home: home) { settings in
+        if days == nil, settings[retentionKey] == nil { return false }
+        settings[retentionKey] = days
+        return true
+    }
+}
+
+/// Changes the account's `settings.json`. `edit` says whether anything changed; if not, the file is left alone.
+///
+/// Refuses when the file is a link (it would change another account too) or exists but is not valid JSON. The file is
+/// backed up first; a file that did not exist is recorded as added. Keys are written sorted and indented, as Claude
+/// Code writes them.
+private func editSettings(of account: AccountCopy, backup: BackupSession, home: URL, _ edit: (inout [String: Any]) throws -> Bool) throws -> LibraryWriteResult {
     guard let folder = cliFolder(of: account, home: home) else { throw LibraryError.noCLIFolder }
     let fm = FileManager.default
     let url = folder.appendingPathComponent("settings.json")
@@ -316,15 +381,7 @@ private func setSetting(_ name: String, to value: Any?, in section: String, of a
         }
         settings = object
     }
-    var map: [String: Any] = [:]
-    if let current = settings[section] {
-        guard let object = current as? [String: Any] else { throw LibraryError.notAFile("\(section) in settings.json") }
-        map = object
-    }
-    // Nothing to remove: the file is left as it is.
-    if value == nil, map[name] == nil { return LibraryWriteResult(changed: []) }
-    map[name] = value
-    settings[section] = map.isEmpty ? nil : map
+    guard try edit(&settings) else { return LibraryWriteResult(changed: []) }
     let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
     if existed { try backup.backupAndRecordRefresh(url) } else { backup.recordAdded(url) }
