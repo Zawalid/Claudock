@@ -144,7 +144,8 @@ enum RealSessions {
                 id: index,
                 speaker: entry.role == .you ? .you : entry.role == .claude ? .claude : .tools,
                 pieces: [TranscriptPiece(text: entry.text, mono: entry.role == .tools)],
-                quiet: entry.role == .tools
+                quiet: entry.role == .tools,
+                line: entry.line
             )
         }
     }

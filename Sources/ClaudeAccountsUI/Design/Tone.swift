@@ -72,6 +72,8 @@ enum Tone {
 
     // State.
     static let fine = Color(dark: Shade(hex: 0x56D1A7), light: Shade(hex: 0x12835D))
+    /// Behind the words a search found.
+    static let mark = Color(dark: Shade(hex: 0xF0B25A, alpha: 0.30), light: Shade(hex: 0xF0B25A, alpha: 0.40))
     static let warn = Color(dark: Shade(hex: 0xF0B25A), light: Shade(hex: 0xB8700F))
     static let danger = Color(dark: Shade(hex: 0xFF6B5E), light: Shade(hex: 0xD9402F))
     static let info = Color(dark: Shade(hex: 0x7FA8FF), light: Shade(hex: 0x2F63D8))

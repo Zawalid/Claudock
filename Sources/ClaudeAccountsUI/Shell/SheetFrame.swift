@@ -10,6 +10,8 @@ struct SheetFrame<Content: View, Footer: View>: View {
     var sub: String?
     var step: String?
     var narrow = false
+    /// What to bring into view once it is there.
+    var scrollTo: AnyHashable?
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
 
@@ -45,12 +47,20 @@ struct SheetFrame<Content: View, Footer: View>: View {
                         .fixedSize()
                 }
             }
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
-                    content
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                .task(id: scrollTo) {
+                    guard let scrollTo else { return }
+                    // Once the new content has been laid out.
+                    try? await Task.sleep(for: .milliseconds(80))
+                    proxy.scrollTo(scrollTo, anchor: .center)
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: contentHeight > 0 ? min(contentHeight, maxContentHeight) : nil)

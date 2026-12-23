@@ -25,7 +25,7 @@ brew install --cask claudock
 ## What it does
 
 - **Accounts:** adds, renames and removes accounts, each with its own desktop app, data folder, Claude Code folder and command. Skills, agents, commands and instructions can be shared between them or kept apart.
-- **Conversations and projects:** one list across accounts, with the transcript, and Resume in the desktop app or Terminal.
+- **Conversations and projects:** one list across accounts, with the transcript, and Resume in the desktop app or Terminal. The search also looks through what you and Claude wrote, shows the sentences, and opens the conversation at that spot.
 - **Limits:** the 5 hour and weekly percentages of every account, in the window, in the menu bar and as optional notifications, with an estimate of which conversations used them.
 - **Library:** skills, agents, plugins, MCP servers and instructions in one place, and which of them your conversations never use.
 - **Safety:** backups before every change, undo, optional daily backups, and a health page. You choose how long Claude Code keeps Terminal conversations, which it deletes after 30 days unless told otherwise.

@@ -24,6 +24,9 @@ extension AppModel {
         return "\(command) --resume \(id)"
     }
 
+    /// A search of its own, for a list of conversations.
+    func talkSearch() -> TalkSearch { sessionFiles.talkSearch() }
+
     /// Shows the Sessions page with one conversation chosen in its panel.
     func openSession(_ id: String) {
         workspace.sessions.selectedId = id
@@ -184,9 +187,9 @@ extension AppModel {
 
     // MARK: Transcript
 
-    /// The read only transcript of a conversation.
-    func presentTranscript(_ session: WorkSession) {
-        present { TranscriptSheet(model: self, session: session) }
+    /// The read only transcript of a conversation. With `find`, those words are marked and it opens at `line`.
+    func presentTranscript(_ session: WorkSession, find: String = "", line: Int? = nil) {
+        present { TranscriptSheet(model: self, session: session, find: find, line: line) }
     }
 }
 
@@ -195,16 +198,23 @@ extension AppModel {
 private struct TranscriptSheet: View {
     let model: AppModel
     let session: WorkSession
+    var find = ""
+    var line: Int?
 
     @State private var loaded: [TranscriptMessage]?
 
     private var messages: [TranscriptMessage] { loaded ?? [] }
 
+    private var target: Int? {
+        line.flatMap { wanted in messages.first { $0.line == wanted && $0.speaker != .tools }?.id }
+    }
+
     var body: some View {
         SheetFrame(
             symbol: "text.bubble",
             title: session.title,
-            sub: "\(session.project.isEmpty ? "No project" : session.project)  ·  \(model.accountLabel(session.account))  ·  \(Words.ago(minutes: session.minutesAgo)). Read only."
+            sub: "\(session.project.isEmpty ? "No project" : session.project)  ·  \(model.accountLabel(session.account))  ·  \(Words.ago(minutes: session.minutesAgo)). Read only.",
+            scrollTo: target.map { AnyHashable($0) }
         ) {
             VStack(spacing: 0) {
                 if loaded == nil {
@@ -214,11 +224,11 @@ private struct TranscriptSheet: View {
                 }
                 ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                     if index > 0 { Rectangle().fill(Tone.line).frame(height: 1) }
-                    messageView(message)
+                    messageView(message).id(message.id)
                 }
             }
             .task {
-                loaded = await model.sessionFiles.transcript(of: session)
+                loaded = await model.sessionFiles.transcript(of: session, around: line)
             }
         } footer: {
             Text(session.hasTranscript ? "\(session.messages) messages, \(Words.tokens(k: session.tokensK)) tokens" : "")
@@ -262,6 +272,7 @@ private struct TranscriptSheet: View {
             if piece.mono { part.font = .system(size: 13, design: .monospaced) }
             text.append(part)
         }
+        TalkText.mark(&text, find)
         return Text(text)
     }
 }

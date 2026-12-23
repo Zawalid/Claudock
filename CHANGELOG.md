@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Search inside conversations: the Sessions search and ⌘K also look through what you and Claude wrote, show the
+  sentences with the words marked, and open the conversation at that spot. Nothing is indexed or kept, and what tools
+  read or ran is not searched. claude.ai chats are not on the Mac, so they are not included.
 - Backups, Terminal conversations: choose how long Claude Code keeps the conversations started in Terminal (30 days
   unless changed, after which it deletes them), for every account at once, with Undo. Conversations from the Claude
   app are kept whatever this says.

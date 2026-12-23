@@ -7,17 +7,21 @@ struct SessionsPage: View {
     @State private var menu: PopMenuSpec?
     @State private var hoveredId: String?
     @State private var width: CGFloat = 1000
+    @State private var talk: TalkSearch?
 
     private var store: SessionStore { model.workspace.sessions }
 
     var body: some View {
-        let list = store.visible()
+        let list = store.visible(also: talk?.found(for: store.filter.query) ?? [])
         let chosen = chosenSession(in: list)
         VStack(alignment: .leading, spacing: 0) {
             head
             HStack(alignment: .top, spacing: 28) {
                 VStack(alignment: .leading, spacing: 0) {
                     toolbar
+                    if let note = talkNote(list) {
+                        Text(note).font(.system(size: 12.5)).foregroundStyle(Tone.faint).padding(.horizontal, 10).padding(.top, 6)
+                    }
                     listColumn(list, chosen: chosen)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
@@ -45,6 +49,23 @@ struct SessionsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Tone.shell)
         .popMenuHost($menu, model: model)
+        // A new query cancels the search before it. The count is there for a list that is still loading.
+        .task(id: "\(store.sessions.count) \(store.filter.query)") {
+            let search = talk ?? model.talkSearch()
+            talk = search
+            if !TalkSearch.worth(store.filter.query).isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            await search.search(store.filter.query, in: store.sessions)
+        }
+    }
+
+    /// What the search inside conversations has to say, or nil when there is none.
+    private func talkNote(_ list: [WorkSession]) -> String? {
+        let words = TalkSearch.worth(store.filter.query)
+        guard !words.isEmpty else { return nil }
+        guard let talk, talk.words == words, !talk.searching else { return "Searching inside conversations" }
+        let said = list.filter { talk.hits[$0.id] != nil }.count
+        return said == 0 ? "Not said in any conversation" : "Said in \(Words.plural(said, "conversation"))"
     }
 
     /// The conversation in the panel: the one chosen, else the first of the list.
@@ -93,7 +114,7 @@ struct SessionsPage: View {
     /// A search that fills the column, then the account switch, project, pinned and sort on one line below it.
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SearchField(prompt: "Search titles, projects and what was asked", text: filterBinding(\.query), width: nil)
+            SearchField(prompt: "Search titles, projects and what was said", text: filterBinding(\.query), width: nil)
             WrapLayout(spacing: 8, rowSpacing: 8) {
                 Seg(items: accountItems, selection: filterBinding(\.account))
                 FieldMenu(options: projectOptions, selection: filterBinding(\.project), width: 140, label: "Project")
@@ -133,6 +154,8 @@ struct SessionsPage: View {
                         EmptyNote(symbol: "bubble.left.and.bubble.right", title: "Reading your conversations", text: "One moment.")
                     } else if store.sessions.isEmpty {
                         EmptyNote(symbol: "bubble.left.and.bubble.right", title: "No conversations yet", text: "They appear here after your first session in any account.")
+                    } else if list.isEmpty, talk?.searching == true {
+                        EmptyNote(symbol: "magnifyingglass", title: "Searching", text: "Looking inside your conversations.")
                     } else if list.isEmpty {
                         EmptyNote(symbol: "magnifyingglass", title: "No session matches", text: "Try fewer words, or pick All accounts.") {
                             Button("Clear filters") { store.filter = SessionFilter() }.buttonStyle(.capsule)
@@ -159,15 +182,23 @@ struct SessionsPage: View {
     private func rows(_ sessions: [WorkSession], chosen: WorkSession?) -> some View {
         ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
             let previous = index > 0 ? sessions[index - 1].id : nil
-            SessionRow(
-                model: model, session: session, selected: session.id == chosen?.id,
-                rule: index > 0,
-                ruleHidden: previous != nil && (previous == hoveredId || previous == chosen?.id),
-                dayInHeading: store.filter.sort == .recent
-            ) {
-                store.selectedId = session.id
-            } onHoverChange: { inside in
-                if inside { hoveredId = session.id } else if hoveredId == session.id { hoveredId = nil }
+            VStack(alignment: .leading, spacing: 0) {
+                SessionRow(
+                    model: model, session: session, selected: session.id == chosen?.id,
+                    rule: index > 0,
+                    ruleHidden: previous != nil && (previous == hoveredId || previous == chosen?.id),
+                    dayInHeading: store.filter.sort == .recent
+                ) {
+                    store.selectedId = session.id
+                } onHoverChange: { inside in
+                    if inside { hoveredId = session.id } else if hoveredId == session.id { hoveredId = nil }
+                }
+                if let talk, talk.words == TalkSearch.worth(store.filter.query), let hits = talk.hits[session.id] {
+                    TalkSnippets(hits: hits) { match in
+                        store.selectedId = session.id
+                        model.presentTranscript(session, find: talk.words, line: match.line)
+                    }
+                }
             }
             .id(session.id)
         }

@@ -15,4 +15,6 @@ struct TranscriptMessage: Identifiable, Hashable, Sendable {
     var pieces: [TranscriptPiece]
     /// Shown in the quiet colour: what Claude did rather than said.
     var quiet = false
+    /// The line of the transcript file, to open at what a search found.
+    var line = -1
 }

@@ -152,17 +152,19 @@ final class SessionFilesModel {
         }
     }
 
+    func talkSearch() -> TalkSearch { TalkSearch(accounts: accounts, home: dependencies.context.home) }
+
     /// The messages of a conversation, read from its transcript. Empty when the file is gone.
-    func transcript(of session: WorkSession) async -> [TranscriptMessage] {
+    func transcript(of session: WorkSession, around line: Int? = nil) async -> [TranscriptMessage] {
         let home = dependencies.context.home
         let accounts = accounts()
         let cli = session.cliId
-        let entries = await Self.readTranscriptEntries(cliId: cli, accounts: accounts, home: home)
+        let entries = await Self.readTranscriptEntries(cliId: cli, accounts: accounts, home: home, around: line)
         return RealSessions.transcriptMessages(entries)
     }
 
     @concurrent
-    private nonisolated static func readTranscriptEntries(cliId: String, accounts: [AccountCopy], home: URL) async -> [TranscriptEntry] {
+    private nonisolated static func readTranscriptEntries(cliId: String, accounts: [AccountCopy], home: URL, around: Int?) async -> [TranscriptEntry] {
         guard !cliId.isEmpty, !cliId.contains("/") else { return [] }
         var folders: [URL] = []
         for account in accounts {
@@ -176,7 +178,7 @@ final class SessionFilesModel {
             let projects = folder.appendingPathComponent("projects", isDirectory: true)
             for name in (try? FileManager.default.contentsOfDirectory(atPath: projects.path)) ?? [] where !name.hasPrefix(".") {
                 let file = projects.appendingPathComponent(name).appendingPathComponent("\(cliId).jsonl")
-                if FileManager.default.fileExists(atPath: file.path) { return readTranscript(at: file) }
+                if FileManager.default.fileExists(atPath: file.path) { return readTranscript(at: file, around: around) }
             }
         }
         return []

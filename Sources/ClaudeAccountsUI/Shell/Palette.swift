@@ -6,6 +6,7 @@ struct PaletteView: View {
     @Bindable var model: AppModel
     @State private var query = ""
     @State private var chosen = 0
+    @State private var talk: TalkSearch?
     @FocusState private var focused: Bool
 
     struct Item: Identifiable {
@@ -15,6 +16,8 @@ struct PaletteView: View {
         var hint: String?
         var symbol: String
         var accountId: String?
+        /// For a conversation found by what was said in it: the sentence, shown under the title.
+        var said: TalkMatch?
         var run: @MainActor () -> Void
     }
 
@@ -95,12 +98,28 @@ struct PaletteView: View {
         // With nothing typed: every page, account and action. With a search: up to eight of each group.
         if q.isEmpty { return all.filter { ["Go to", "Accounts", "Actions"].contains($0.group) } }
         var counts: [String: Int] = [:]
-        return all.filter { item in
+        let named = all.filter { item in
             guard (item.title + " " + (item.hint ?? "")).localizedCaseInsensitiveContains(q) else { return false }
             if item.group == "Go to" { return true }
             counts[item.group, default: 0] += 1
             return counts[item.group, default: 0] <= 8
         }
+        return named + said(besides: Set(named.map(\.id)))
+    }
+
+    /// Up to eight conversations that said it and are not already listed by their title.
+    private func said(besides listed: Set<String>) -> [Item] {
+        guard let talk, talk.words == TalkSearch.worth(query), !talk.words.isEmpty else { return [] }
+        let words = talk.words
+        return model.workspace.sessions.sessions.sorted { $0.minutesAgo < $1.minutesAgo }
+            .compactMap { session -> Item? in
+                guard !listed.contains("s-" + session.id), let match = talk.hits[session.id]?.shown.first else { return nil }
+                return Item(id: "t-" + session.id, group: "Said in conversations", title: session.title, symbol: "text.bubble", said: match) {
+                    model.openSession(session.id)
+                    model.presentTranscript(session, find: words, line: match.line)
+                }
+            }
+            .prefix(8).map { $0 }
     }
 
     var body: some View {
@@ -122,7 +141,7 @@ struct PaletteView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if list.isEmpty {
-                            Text("Nothing matches.").font(.system(size: 13.5)).foregroundStyle(Tone.faint).frame(maxWidth: .infinity).padding(30)
+                            Text(talk?.searching == true ? "Searching inside conversations" : "Nothing matches.").font(.system(size: 13.5)).foregroundStyle(Tone.faint).frame(maxWidth: .infinity).padding(30)
                         }
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                             if index == 0 || list[index - 1].group != item.group {
@@ -144,6 +163,13 @@ struct PaletteView: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tone.sheetTint).shadow(color: .black.opacity(0.45), radius: 28, y: 14))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tone.line, lineWidth: 1))
         .onChange(of: query) { chosen = 0 }
+        .task(id: query) {
+            let search = talk ?? model.talkSearch()
+            talk = search
+            if !TalkSearch.worth(query).isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            await search.search(query, in: model.workspace.sessions.sessions)
+        }
         .onAppear { focused = true }
     }
 
@@ -152,11 +178,16 @@ struct PaletteView: View {
             if let id = item.accountId { model.avatar(id, size: 18) } else {
                 Image(systemName: item.symbol).font(.system(size: 13)).foregroundStyle(Tone.soft).frame(width: 18)
             }
-            Text(item.title).font(.system(size: 13.5)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.system(size: 13.5)).lineLimit(1)
+                if let said = item.said {
+                    Text(TalkText.snippet(said)).font(.system(size: 12)).foregroundStyle(Tone.soft).lineLimit(1)
+                }
+            }
             Spacer(minLength: 8)
             if let hint = item.hint { Text(hint).font(.system(size: 12)).foregroundStyle(Tone.faint).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .trailing) }
         }
-        .padding(.horizontal, 10).frame(height: 32)
+        .padding(.horizontal, 10).frame(height: item.said == nil ? 32 : 46)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Tone.chosen : .clear))
         .contentShape(Rectangle())
     }

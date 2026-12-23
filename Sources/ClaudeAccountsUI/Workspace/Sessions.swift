@@ -166,15 +166,15 @@ final class SessionStore {
 
     // MARK: The Sessions list
 
-    /// The conversations the toolbar lets through, in the chosen order.
-    func visible() -> [WorkSession] {
+    /// The conversations the toolbar lets through, in the chosen order. `found` are those a search inside them matched.
+    func visible(also found: Set<String> = []) -> [WorkSession] {
         var list = sessions
         if filter.account != "all" { list = list.filter { $0.holders.contains(filter.account) } }
         if filter.project != "all" { list = list.filter { $0.project == filter.project } }
         if filter.pinnedOnly { list = list.filter(\.pinned) }
         let query = filter.query.trimmingCharacters(in: .whitespaces).lowercased()
         if !query.isEmpty {
-            list = list.filter { "\($0.title) \($0.project) \($0.prompt)".lowercased().contains(query) }
+            list = list.filter { found.contains($0.id) || "\($0.title) \($0.project) \($0.prompt)".lowercased().contains(query) }
         }
         switch filter.sort {
         case .recent: list.sort { $0.minutesAgo < $1.minutesAgo }

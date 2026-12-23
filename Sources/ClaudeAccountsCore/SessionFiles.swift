@@ -39,11 +39,13 @@ public struct TranscriptEntry: Equatable, Sendable {
     public enum Role: Sendable { case you, claude, tools }
     public var role: Role
     public var text: String
+    /// The line of the transcript it was read from, counting the lines that are not empty from 0.
+    public var line = 0
 }
 
 private let editTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
-private func parseLine(_ line: Data) -> [String: Any]? {
+func parseLine(_ line: Data) -> [String: Any]? {
     (try? JSONSerialization.jsonObject(with: line)) as? [String: Any]
 }
 
@@ -55,7 +57,7 @@ private func isoDate(_ value: Any?) -> Date? {
 }
 
 /// The text a person wrote in a user line, or nil for tool results, commands and system notes.
-private func humanText(_ message: [String: Any]) -> String? {
+func humanText(_ message: [String: Any]) -> String? {
     var text: String?
     if let content = message["content"] as? String {
         text = content
@@ -184,22 +186,25 @@ func peekTranscript(at url: URL) -> TranscriptStats {
 
 /// The messages of a transcript for reading, oldest first. Tool use is folded into one quiet line between messages.
 /// The last `limit` entries, with a line first saying how many earlier ones are left out; the text of each is cut at
-/// 6,000 characters. A message too large to read is shown as a line that says so.
-public func readTranscript(at url: URL, limit: Int = 400) -> [TranscriptEntry] {
+/// 6,000 characters. A message too large to read is shown as a line that says so. With `around`, the entries are those
+/// near that line when it is older than the last `limit`, and the message on it is not cut.
+public func readTranscript(at url: URL, limit: Int = 400, around: Int? = nil) -> [TranscriptEntry] {
     guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
     var out: [TranscriptEntry] = []
     var tools: [String] = []
+    var toolsLine = 0
     func flushTools() {
         guard !tools.isEmpty else { return }
         let shown = tools.prefix(6).joined(separator: ", ")
-        out.append(TranscriptEntry(role: .tools, text: tools.count > 6 ? shown + ", and \(tools.count - 6) more" : shown))
+        out.append(TranscriptEntry(role: .tools, text: tools.count > 6 ? shown + ", and \(tools.count - 6) more" : shown, line: toolsLine))
         tools = []
     }
-    for raw in lineSlices(of: data) {
+    for (number, raw) in lineSlices(of: data).enumerated() {
         let line = Data(raw)
+        let most = number == around ? 100_000 : 6000
         if line.count > 400_000 {
             flushTools()
-            out.append(TranscriptEntry(role: .tools, text: "A very large message is not shown here."))
+            out.append(TranscriptEntry(role: .tools, text: "A very large message is not shown here.", line: number))
             continue
         }
         guard let object = autoreleasepool(invoking: { parseLine(line) }), let type = object["type"] as? String,
@@ -208,7 +213,7 @@ public func readTranscript(at url: URL, limit: Int = 400) -> [TranscriptEntry] {
         else { continue }
         if type == "user", let text = humanText(message) {
             flushTools()
-            out.append(TranscriptEntry(role: .you, text: String(text.prefix(6000))))
+            out.append(TranscriptEntry(role: .you, text: String(text.prefix(most)), line: number))
         } else if type == "assistant" {
             var said: [String] = []
             var used: [String] = []
@@ -226,15 +231,25 @@ public func readTranscript(at url: URL, limit: Int = 400) -> [TranscriptEntry] {
             }
             if !said.isEmpty {
                 flushTools()
-                out.append(TranscriptEntry(role: .claude, text: String(said.joined(separator: "\n\n").prefix(6000))))
+                out.append(TranscriptEntry(role: .claude, text: String(said.joined(separator: "\n\n").prefix(most)), line: number))
             }
+            if tools.isEmpty { toolsLine = number }
             tools += used
         }
     }
     flushTools()
     guard out.count > limit else { return out }
-    let earlier = out.count - limit
-    return [TranscriptEntry(role: .tools, text: "\(earlier) earlier entries are not shown.")] + out.suffix(limit)
+    func leftOut(_ count: Int, _ which: String) -> TranscriptEntry {
+        TranscriptEntry(role: .tools, text: "\(count) \(which) entries are not shown.", line: -1)
+    }
+    var start = out.count - limit
+    // An older match: a few entries before it, then what follows.
+    if let around, let found = out.firstIndex(where: { $0.line >= around }), found < start { start = max(0, found - 3) }
+    let end = start + limit
+    var shown = Array(out[start..<end])
+    if start > 0 { shown.insert(leftOut(start, "earlier"), at: 0) }
+    if end < out.count { shown.append(leftOut(out.count - end, "later")) }
+    return shown
 }
 
 /// Whether the account's own command line folder holds the transcript of `cliId` (directly or through a shared link):
@@ -379,28 +394,7 @@ public func scanSessions(
         for record in records { byFile[record.fileName, default: []].append(Held(account: account.id, record: record)) }
     }
 
-    // Where each transcript is: `<cli folder>/projects/<folder>/<id>.jsonl`, over every account's folder.
-    var folders: [URL] = []
-    for account in accounts {
-        if let dir = account.cliConfigDir, !dir.isEmpty {
-            folders.append(URL(fileURLWithPath: Paths.expandTilde(dir, home: home), isDirectory: true))
-        } else if account.isDefault {
-            folders.append(home.appendingPathComponent(".claude", isDirectory: true))
-        }
-    }
-    var index: [String: URL] = [:]
-    var visited = Set<String>()
-    for folder in folders {
-        let projects = folder.appendingPathComponent("projects", isDirectory: true).resolvingSymlinksInPath()
-        guard visited.insert(projects.path).inserted else { continue }
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: projects.path)) ?? [] where !name.hasPrefix(".") {
-            let sub = projects.appendingPathComponent(name, isDirectory: true)
-            for file in (try? FileManager.default.contentsOfDirectory(atPath: sub.path)) ?? [] where file.hasSuffix(".jsonl") {
-                let id = String(file.dropLast(6))
-                if index[id] == nil { index[id] = sub.appendingPathComponent(file) }
-            }
-        }
-    }
+    let index = transcriptFiles(accounts: accounts, home: home)
 
     if !quick {
         cache.prepare(byFile.values.compactMap { held in
