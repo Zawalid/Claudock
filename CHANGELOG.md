@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 - Unused (under Library): the plugins, skills and MCP servers that are switched on and that Claude Code has not used
   in 30 days (going by its own counts and by your conversations), with a switch beside each one and "Turn off all" with one Undo. What works
   without being called, or was added recently, is listed apart and never called unused.
