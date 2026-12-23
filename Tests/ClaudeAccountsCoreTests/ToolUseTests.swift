@@ -55,6 +55,33 @@ struct ToolUseTests {
         #expect(scan().last.isEmpty)
     }
 
+    @Test func openingASkillsFilesOrRunningItsScriptsCounts() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let text = used("Read", input: #"{"file_path":"/Users/x/.claude/skills/draw/SKILL.md"}"#, day: 11)
+            + used("Bash", input: #"{"command":"node ~/.claude-two/skills/ship/scripts/go.mjs && cat /Users/x/.agents/skills/linked/notes.md"}"#, day: 12)
+            + used("Bash", input: #"{"command":"cd /tmp && cat ~/.claude/skills/shown/SKILL.md; python3 -u $HOME/.claude/skills/tool/run.py"}"#, day: 12)
+            // Listing, searching, copying or writing a skill is not using it, and neither is a path in a tool's result.
+            + used("Bash", input: #"{"command":"ls ~/.claude/skills/listed/ && grep -r x ~/.claude/skills/searched/ && cp a ~/.claude/skills/copied/SKILL.md"}"#, day: 13)
+            + used("Bash", input: #"{"command":"cat > ~/.claude/skills/written/SKILL.md <<EOF\nhello\nEOF"}"#, day: 13)
+            + used("Edit", input: #"{"file_path":"/Users/x/.claude/skills/edited/SKILL.md"}"#, day: 13)
+            + #"{"type":"user","timestamp":"2026-12-14T10:00:00Z","message":{"content":[{"type":"tool_result","content":"/Users/x/.claude/skills/listed/SKILL.md"}]}}"# + "\n"
+        try Data(text.utf8).write(to: file)
+        let day12 = try second(12)
+        #expect(scan().last == [
+            "file/draw": try second(11), "file/ship": day12, "file/linked": day12, "file/shown": day12, "file/tool": day12,
+        ])
+    }
+
+    @Test func claudeCodesOwnCountsAreReadEvenWithNoConversation() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let at = try second(11)
+        try Data(#"{"skillUsage":{"old":{"usageCount":3,"lastUsedAt":\#(at)000},"kit:draw":{"usageCount":1,"lastUsedAt":\#(at)000}},"pluginUsage":{"kit@shop":{"usageCount":4,"lastUsedAt":\#(at)000},"only-installed@shop":{"usageCount":0,"lastUsedAt":\#(at)000}},"mcpServers":{"x":{"env":{"KEY":"secret"}}}}"#.utf8)
+            .write(to: home.appendingPathComponent(".claude.json"))
+        let found = scan()
+        #expect(found.last == ["call/old": at, "call/kit:draw": at, "plugin/kit": at])
+        #expect(found.since == nil)
+    }
+
     @Test func onlyWhatWasAddedIsReadAgain() throws {
         defer { try? FileManager.default.removeItem(at: home) }
         try Data(used("mcp__notes__add", day: 11).utf8).write(to: file)

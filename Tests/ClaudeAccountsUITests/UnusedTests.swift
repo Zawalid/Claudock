@@ -65,6 +65,26 @@ import ClaudeAccountsCore
         #expect(state(off, "quiet") == .off)
     }
 
+    @Test func aSkillCountsUnderItsLongerNamesAndWhenItsFilesWereUsed() {
+        func skill(_ name: String) -> LibraryItem { LibraryItem(id: name, kind: .skill, name: name, desc: "", has: ["main": .own]) }
+        let list = items(
+            skills: [skill("own-plugin"), skill("synced"), skill("opened"), skill("namesake")],
+            used: [
+                "call/own-plugin:own-plugin": daysAgo(1), "call/anthropic-skills:synced": daysAgo(1), "file/opened": daysAgo(1),
+                "call/somebody:namesake": daysAgo(1),
+            ]
+        )
+        #expect(state(list, "own-plugin") == .used)
+        #expect(state(list, "synced") == .used)
+        #expect(state(list, "opened") == .used)
+        // Another plugin's skill that happens to share the name is not this one.
+        #expect(state(list, "namesake") == .unused)
+    }
+
+    @Test func claudeCodesPluginCountCountsForThePlugin() {
+        #expect(state(items(plugins: [plugin("kit")], used: ["plugin/kit": daysAgo(1)]), "kit") == .used)
+    }
+
     @Test func onlyAccountsOwnServersAreListedAndTheirKeysNeverShown() {
         let config = McpConfig(command: "/usr/local/bin/npx", env: [McpEnvVar(key: "KEY", value: "secret")])
         func server(_ id: String, _ source: McpSource) -> McpServer {
@@ -78,6 +98,6 @@ import ClaudeAccountsCore
     @Test func agesReadInWords() {
         func ago(_ days: Int) -> String { RealUnused.ago(now.addingTimeInterval(Double(-days * 86_400)), now: now) }
         #expect([ago(0), ago(1), ago(5), ago(42), ago(75), ago(800)] == ["Today", "Yesterday", "5 days ago", "6 weeks ago", "2 months ago", "2 years ago"])
-        #expect(RealUnused.ago(nil, now: now) == "Never")
+        #expect(RealUnused.ago(nil, now: now) == "No record")
     }
 }

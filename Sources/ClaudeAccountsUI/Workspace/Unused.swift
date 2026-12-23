@@ -72,7 +72,7 @@ enum RealUnused {
                 }
             }
             out.append(item(
-                .plugin, ref: plugin.id, name: plugin.name, origin: plugin.marketplace, adds: plugin.parts, keys: keys,
+                .plugin, ref: plugin.id, name: plugin.name, origin: plugin.marketplace, adds: plugin.parts, keys: keys + ["plugin/" + plugin.name],
                 prefixes: ["call/\(plugin.name):", "agent/\(plugin.name):", "server/plugin_\(toolName(plugin.name))_"],
                 on: plugin.installedOn, present: plugin.present, added: plugin.installed,
                 silent: plugin.runsByItself ? "Works without being called" : plugin.contents.isEmpty ? "Nothing to call" : nil
@@ -83,9 +83,12 @@ enum RealUnused {
             let written = skill.writtenName
             let present = Set(skill.has.keys)
             let on = present.filter { input.skillsOff[$0]?.contains(skill.name) != true }
+            // A skill that is also a plugin of its own, or a copy synced from claude.ai, is called by a longer name.
+            let keys = ([skill.name] + (written.isEmpty ? [] : [written])).flatMap { name in
+                ["call/\(name)", "call/\(name):\(name)", "call/anthropic-skills:\(name)"]
+            }
             out.append(item(
-                .skill, ref: skill.name, name: skill.name, adds: skill.desc,
-                keys: ["call/" + skill.name] + (written.isEmpty ? [] : ["call/" + written]),
+                .skill, ref: skill.name, name: skill.name, adds: skill.desc, keys: keys + ["file/" + skill.name],
                 on: on, present: present, added: skill.added
             ))
         }
@@ -108,9 +111,9 @@ enum RealUnused {
         String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber) || $0 == "-" || $0 == "_" ? $0 : "_" })
     }
 
-    /// "Today", "Yesterday", "5 days ago", "6 weeks ago", "3 months ago", or "Never".
+    /// "Today", "Yesterday", "5 days ago", "6 weeks ago", "3 months ago", or "No record".
     static func ago(_ date: Date?, now: Date) -> String {
-        guard let date else { return "Never" }
+        guard let date else { return "No record" }
         let days = max(0, Int(now.timeIntervalSince(date) / 86_400))
         switch days {
         case 0: return "Today"

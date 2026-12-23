@@ -55,10 +55,10 @@ struct UnusedPage: View {
     }
 
     private var subtitle: String {
-        var text = "Switched on, and not called by any Claude Code conversation in the last \(RealUnused.days) days. All accounts are counted together."
+        var text = "Switched on, and not used in Claude Code in the last \(RealUnused.days) days, going by its own counts and your conversations. All accounts are counted together."
         if let since = model.toolUse.use?.since {
             let day = Date(timeIntervalSince1970: TimeInterval(since)).formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))
-            text += " History on this Mac goes back to \(day)."
+            text += " The conversations on this Mac go back to \(day)."
         }
         return text
     }

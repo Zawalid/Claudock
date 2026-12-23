@@ -1,12 +1,16 @@
 import Foundation
 
-// What the conversations called: skills, commands, sub agents and MCP servers, with the last time for each, read from the
-// same transcripts as the usage numbers. Only names and times are kept: no text of a conversation is held, and nothing is
-// changed or sent anywhere.
+// What was used, with the last time for each, from two places:
+//   - the transcripts: skills, commands, sub agents and MCP servers that were called, and skill files that were opened or
+//     run without a call;
+//   - the counts Claude Code keeps for itself in `.claude.json` (`skillUsage`, `pluginUsage`), which outlive the
+//     transcripts it deletes. They are not documented, so anything unexpected there is left out.
+// Only names and times are kept: no text of a conversation or a setting is held, and nothing is changed or sent anywhere.
 
 /// The last time each thing was called, on this Mac.
 public struct ToolUse: Equatable, Sendable, Codable {
-    /// Seconds since the epoch, by "call/<name>" (a skill or a command), "agent/<name>" or "server/<name>".
+    /// Seconds since the epoch, by "call/<name>" (a skill or a command), "file/<name>" (a skill's files), "agent/<name>",
+    /// "server/<name>" or "plugin/<name>" (Claude Code's own count).
     public var last: [String: Int]
     /// The time of the oldest conversation on this Mac: nothing before it can be known.
     public var since: Int?
@@ -39,7 +43,7 @@ public final class ToolUseCache: @unchecked Sendable {
 
     /// - Parameter file: where the results are kept between launches; nil keeps them in memory only.
     public init(file: URL? = nil) {
-        kept = Kept(file: file, version: 1)
+        kept = Kept(file: file, version: 2)
     }
 
     func file(at url: URL, size: Int, modified: Double) -> ToolUse {
@@ -67,6 +71,18 @@ private let serverMarker = Data(#""name":"mcp__"#.utf8)
 private let agentMarker = Data(#""subagent_type""#.utf8)
 private let commandMarker = Data("<command-name>".utf8)
 private let timeMarker = Data(#""timestamp":""#.utf8)
+private let skillsMarker = Data("/skills/".utf8)
+private let toolMarker = Data(#""type":"tool_use""#.utf8)
+
+/// A path under an account's (or the shared) skills folder; the group is the skill's name.
+private let skillPath = #"[^\s"';|&<>()]*/\.(?:claude[^/\s"']*|agents)/skills/([A-Za-z0-9_.:\-]+)/"#
+/// The file the Read tool opened.
+private let skillRead = try? NSRegularExpression(pattern: skillPath)
+/// A command that runs a script of a skill, or prints one of its files: the path is the program, or what an interpreter
+/// or `cat` is given. Listing, searching, copying and writing name the path too, and are not use.
+private let skillRun = try? NSRegularExpression(
+    pattern: #"(?:^|[;&|\n(]\s*|\b(?:node|python3?|bash|sh|zsh|ruby|bun|source|cat)\s+(?:-[\w-]+\s+)*)["']?"# + skillPath
+)
 
 private func lineDate(_ value: Any?) -> Int? {
     guard let text = value as? String,
@@ -84,6 +100,7 @@ private func readToolUse(at url: URL, from offset: Int, into use: inout ToolUse)
     let end = forEachLine(of: url, from: offset, keep: keep) { line, length, _ in
         guard length < keep else { return }
         let called = [skillMarker, serverMarker, agentMarker, commandMarker].contains { line.range(of: $0) != nil }
+            || (line.range(of: skillsMarker) != nil && line.range(of: toolMarker) != nil)
         // Most lines call nothing: skip them without reading them.
         guard called || (!dated && line.range(of: timeMarker) != nil) else { return }
         guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
@@ -117,6 +134,11 @@ private func takeCalls(_ message: [String: Any], at time: Int, into use: inout T
             let rest = name.dropFirst(5)
             let server = rest.range(of: "__").map { rest[..<$0.lowerBound] } ?? rest
             use.called("server/" + server, at: time)
+        } else if name == "Read", let path = input["file_path"] as? String {
+            // A skill can be followed without being called: its file read, or one of its scripts run.
+            for skill in skillNames(in: path, by: skillRead) { use.called("file/" + skill, at: time) }
+        } else if name == "Bash", let command = input["command"] as? String {
+            for skill in skillNames(in: command, by: skillRun) { use.called("file/" + skill, at: time) }
         }
     }
 }
@@ -132,12 +154,50 @@ private func takeTypedCommand(_ message: [String: Any], at time: Int, into use: 
     if !name.isEmpty { use.called("call/" + name, at: time) }
 }
 
+private func skillNames(in text: String, by pattern: NSRegularExpression?) -> [String] {
+    guard text.contains("/skills/"), let pattern else { return [] }
+    return pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+        Range(match.range(at: 1), in: text).map { String(text[$0]) }
+    }
+}
+
+/// Claude Code's own counts, from each account's `.claude.json`. Nothing else of the file is looked at.
+private func claudeCodeCounts(accounts: [AccountCopy], home: URL) -> ToolUse {
+    var files = Set<URL>()
+    for account in accounts {
+        if let dir = account.cliConfigDir, !dir.isEmpty {
+            files.insert(URL(fileURLWithPath: Paths.expandTilde(dir, home: home), isDirectory: true).appendingPathComponent(".claude.json"))
+        }
+        // The main account's is beside its folder, not inside it.
+        if account.isDefault { files.insert(home.appendingPathComponent(".claude.json")) }
+    }
+    var out = ToolUse()
+    for file in files {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int, size <= 20_000_000,
+              let data = try? Data(contentsOf: file),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { continue }
+        func entries(_ key: String) -> [(name: String, count: Int, time: Int)] {
+            ((object[key] as? [String: Any]) ?? [:]).compactMap { name, value in
+                guard let entry = value as? [String: Any], let used = entry["lastUsedAt"] as? Double else { return nil }
+                return (name, entry["usageCount"] as? Int ?? 0, Int(used / 1000))
+            }
+        }
+        for skill in entries("skillUsage") where skill.count > 0 { out.called("call/" + bare(skill.name), at: skill.time) }
+        // A plugin that was only installed has a date and a count of none. Keys read "name@marketplace".
+        for plugin in entries("pluginUsage") where plugin.count > 0 {
+            out.called("plugin/" + String(plugin.name.prefix { $0 != "@" }), at: plugin.time)
+        }
+    }
+    return out
+}
+
 private func bare(_ name: String) -> String {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
 }
 
-/// What the conversations of all the accounts called, whenever that was. Sub agents are included.
+/// What all the accounts used, whenever that was: their conversations (sub agents included) and Claude Code's counts.
 public func scanToolUse(accounts: [AccountCopy], home: URL, cache: ToolUseCache) -> ToolUse {
     let fm = FileManager.default
     var visited = Set<String>()
@@ -167,7 +227,7 @@ public func scanToolUse(accounts: [AccountCopy], home: URL, cache: ToolUseCache)
         }
     }
     inParallel(files, size: { $0.size }) { _ = cache.file(at: $0.url, size: $0.size, modified: $0.modified) }
-    var out = ToolUse()
+    var out = claudeCodeCounts(accounts: accounts, home: home)
     for file in files { out.add(cache.file(at: file.url, size: file.size, modified: file.modified)) }
     return out
 }
