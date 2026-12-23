@@ -124,11 +124,16 @@ private struct Comparison: View {
                     big("\(f.agents)")
                     sub("\(f.agentsOwn) its own" + (f.agentsShared > 0 ? ", \(f.agentsShared) from Main" : ""))
                 }
-                row("Plugins") { big("\(model.facts(for: $0.id).plugins)") }
+                row("Plugins") { summary in
+                    big("\(model.facts(for: summary.id).plugins)")
+                    if let match = model.accountMatch(into: summary.id), !match.plugins.isEmpty { matchButton(match, summary) }
+                }
                 row("MCP servers") { summary in
                     let f = model.facts(for: summary.id)
                     big("\(f.mcp)")
                     sub("Configured")
+                    // One button adds both, so it is only here when there are no plugins to put it under.
+                    if let match = model.accountMatch(into: summary.id), match.plugins.isEmpty { matchButton(match, summary) }
                 }
                 row("Instructions") { summary in
                     Text(summary.isMain || !model.workspace.library.isShared(summary.id) ? "Its own" : "Main's").font(.system(size: 13.5))
@@ -174,6 +179,19 @@ private struct Comparison: View {
 
     private func bringInReason(_ summary: AccountSummary) -> String? {
         model.writeGate.busyReason ?? (summary.isOpen ? "Quit \(summary.label) first." : summary.needsAttention ? "\(summary.label) needs attention first." : nil)
+    }
+
+    @ViewBuilder private func matchButton(_ match: AccountMatch, _ summary: AccountSummary) -> some View {
+        if !model.legacyImportPending, let main = summaries.first(where: \.isMain) {
+            let reason = model.matchBlockedReason(summary.id)
+            Button("Match \(main.label)") {
+                model.present { MatchSheet(model: model, account: summary.id, from: main.label, match: match) }
+            }
+            .buttonStyle(.lineSmall)
+            .disabled(reason != nil)
+            .reason(reason)
+            .padding(.top, 5)
+        }
     }
 
     private func header(_ summary: AccountSummary) -> some View {

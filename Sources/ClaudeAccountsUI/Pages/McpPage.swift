@@ -262,19 +262,6 @@ struct McpPage: View {
         return false
     }
 
-    /// The `claude mcp add` arguments that give an account a copy of a server as `source` has it, or why it cannot be
-    /// copied safely.
-    private func addArguments(_ server: McpServer, from source: String) -> Result<[String], CopyRefusal> {
-        guard let config = server.configs[source] ?? server.config else { return .failure(CopyRefusal(why: "its settings could not be read")) }
-        if config.hasHeaders { return .failure(CopyRefusal(why: "it sends headers that may hold keys, which are not read")) }
-        if !config.env.isEmpty { return .failure(CopyRefusal(why: "it uses environment variables, whose values are not read")) }
-        if let url = config.url { return .success(["mcp", "add", "--scope", "user", "--transport", server.transport == "SSE" ? "sse" : "http", server.name, url]) }
-        guard let command = config.command else { return .failure(CopyRefusal(why: "it has no command or address")) }
-        return .success(["mcp", "add", "--scope", "user", server.name, "--", command] + config.args)
-    }
-
-    private struct CopyRefusal: Error { var why: String }
-
     /// Asks Claude Code to try the server. A project's server is only seen from the project's folder.
     private func check(_ server: McpServer, on account: String) {
         var directory: String?
@@ -283,7 +270,7 @@ struct McpPage: View {
     }
 
     private func add(_ server: McpServer, to account: String, from source: String) {
-        switch addArguments(server, from: source) {
+        switch server.addArguments(from: source) {
         case .success(let arguments): model.runClaude(arguments, on: [account])
         case .failure(let refusal):
             ctx.notify("\(server.name) is not copied: \(refusal.why). Add it on \(ctx.name(account)) in Terminal with its own values.")

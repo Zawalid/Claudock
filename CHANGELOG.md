@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Match the main account (All accounts): add the plugins and MCP servers it has to another account in one step, after
+  a list of what will be added.
 - All accounts shows each account's own limit percentages, writes a shared token total once instead of under every
   account, and draws one line per row.
 - Settings has "Open conversations in": the Claude app (the default) or Terminal. A conversation no longer opens in

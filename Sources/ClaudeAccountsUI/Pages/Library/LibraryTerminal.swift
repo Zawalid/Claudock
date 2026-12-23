@@ -7,8 +7,8 @@ extension AppModel {
         runClaude(ids.map { ($0, arguments) }, writes: writes, directory: directory)
     }
 
-    /// The same with different arguments per account.
-    func runClaude(_ steps: [(account: String, arguments: [String])], writes: Bool = true, directory: String? = nil) {
+    /// The same with different arguments per account. `said` stands for the lines in the message when there are many.
+    func runClaude(_ steps: [(account: String, arguments: [String])], writes: Bool = true, directory: String? = nil, said: String? = nil) {
         guard !steps.isEmpty else { return }
         if writes, let reason = writeGate.busyReason {
             notify(reason)
@@ -24,7 +24,7 @@ extension AppModel {
         }
         let lines = able.map { RealPlugins.line(command: shellCommand(for: $0.account), $0.arguments) }
         let named = able.map { RealPlugins.line(command: command(for: $0.account), $0.arguments) }
-        openInTerminal(command: lines.joined(separator: "; "), directory: directory, named: named.joined(separator: "; "))
+        openInTerminal(command: lines.joined(separator: "; "), directory: directory, named: said ?? named.joined(separator: "; "))
         if !without.isEmpty { notify("Opened Terminal. Left out \(skipped): no Terminal command.") }
     }
 }

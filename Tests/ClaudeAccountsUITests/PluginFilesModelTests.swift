@@ -122,6 +122,20 @@ import ClaudeAccountsCore
         #expect(try String(contentsOf: s.cli.copy.appendingPathComponent("settings.json"), encoding: .utf8) == "{ broken")
         #expect(s.model.toast?.contains("not a file") == true)
     }
+
+    @Test func theOtherAccountIsOfferedTheMainOnesServersAndTheMainOneNothing() async throws {
+        let setup = try await make()
+        defer { setup.box.cleanup() }
+        // The fixture's only server needs a key, so there is nothing to run yet.
+        #expect(setup.model.accountMatch(into: "beta") == nil)
+
+        try put(setup.cli.main, ".claude.json", #"{"mcpServers":{"docs":{"type":"http","url":"https://docs.example.com"}}}"#)
+        await setup.model.pluginFiles.reload()
+        let match = try #require(setup.model.accountMatch(into: "beta"))
+        #expect(match.commands == [["mcp", "add", "--scope", "user", "--transport", "http", "docs", "https://docs.example.com"]])
+        #expect(match.plugins.isEmpty)
+        #expect(setup.model.accountMatch(into: "alpha") == nil)
+    }
 }
 
 @Suite struct RealPluginsTests {
