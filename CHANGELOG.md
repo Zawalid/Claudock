@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 - Search inside conversations: the Sessions search and ⌘K also look through what you and Claude wrote, show the
   sentences with the words marked, and open the conversation at that spot. Nothing is indexed or kept, and what tools
   read or ran is not searched. claude.ai chats are not on the Mac, so they are not included.
