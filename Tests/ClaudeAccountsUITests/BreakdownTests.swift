@@ -30,6 +30,10 @@ private let names = ["s1": BreakdownName(title: "Fix the checkout flow", project
         #expect(card.rows.last?.title == "3 smaller conversations")
         #expect(card.rows.last?.percent == 20)
         #expect(card.rows.map(\.percent).reduce(0, +) == 70)
+        // They can still be looked at, one by one.
+        #expect(card.smaller.map(\.id) == ["s6", "s7", "s8"])
+        #expect(card.smaller.map(\.percent) == [10, 10, 0])
+        #expect(card.smaller.allSatisfy { $0.kind == .conversation })
     }
 
     @Test func tokenSharesSayTheyAreNotOfTheLimit() {

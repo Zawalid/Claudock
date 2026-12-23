@@ -4,6 +4,8 @@ import SwiftUI
 struct LimitBreakdownSection: View {
     let model: AppModel
     @State private var window = BreakdownWindow.five
+    /// The accounts whose smaller conversations are listed.
+    @State private var opened: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -31,8 +33,18 @@ struct LimitBreakdownSection: View {
                 if !card.byTokens { bar(card, tint: tint).padding(.top, 12) }
                 Color.clear.frame(height: 6)
                 ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
-                    line(row, colour: colour(card.rows, index, tint: tint))
-                        .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Tone.line).frame(height: 1) } }
+                    let colour = colour(card.rows, index, tint: tint)
+                    Group {
+                        if row.kind == .smaller {
+                            gathered(row, colour: colour, account: id)
+                            if opened.contains(id) {
+                                ForEach(card.smaller) { line($0, colour: colour).overlay(alignment: .top) { rule } }
+                            }
+                        } else {
+                            line(row, colour: colour)
+                        }
+                    }
+                    .overlay(alignment: .top) { if index > 0 { rule } }
                 }
             }
             if let note = card.note {
@@ -68,27 +80,44 @@ struct LimitBreakdownSection: View {
         .accessibilityHidden(true)
     }
 
+    private var rule: some View { Rectangle().fill(Tone.line).frame(height: 1) }
+
+    /// The row the smaller ones are folded into; a press lists them.
+    private func gathered(_ row: BreakdownRow, colour: Color, account: String) -> some View {
+        let open = opened.contains(account)
+        return Button {
+            if open { opened.remove(account) } else { opened.insert(account) }
+        } label: {
+            face(row, colour: colour, detail: open ? "Hide them" : "Show them")
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private func line(_ row: BreakdownRow, colour: Color) -> some View {
-        let content = HStack(alignment: .center, spacing: 11) {
+        if let session = row.open {
+            Button { model.openSession(session) } label: { face(row, colour: colour, detail: row.detail) }
+                .buttonStyle(.plain).help("Open the conversation")
+        } else {
+            face(row, colour: colour, detail: row.detail)
+        }
+    }
+
+    private func face(_ row: BreakdownRow, colour: Color, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 11) {
             RoundedRectangle(cornerRadius: 3).fill(colour).frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).font(.system(size: 13.5)).lineLimit(1)
-                if !row.detail.isEmpty { Text(row.detail).font(.system(size: 12)).foregroundStyle(Tone.faint).lineLimit(1) }
+                if !detail.isEmpty { Text(detail).font(.system(size: 12)).foregroundStyle(Tone.faint).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("about").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
-                Text("\(row.percent)%").font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                Text(row.percent > 0 ? "about" : "under").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
+                Text("\(max(1, row.percent))%").font(.system(size: 13.5, weight: .semibold).monospacedDigit())
             }
         }
         .padding(.vertical, 9)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        if let session = row.open {
-            Button { model.openSession(session) } label: { content }.buttonStyle(.plain).help("Open the conversation")
-        } else {
-            content
-        }
     }
 }

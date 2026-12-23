@@ -34,6 +34,8 @@ struct BreakdownCard: Equatable {
     /// Follows the account's name: "has used 62% of its 5 hours".
     var head: String
     var rows: [BreakdownRow]
+    /// The conversations gathered into the "smaller" row.
+    var smaller: [BreakdownRow] = []
     var note: String?
     /// The rows are shares of tokens, not of the limit.
     var byTokens = false
@@ -77,35 +79,34 @@ enum RealBreakdown {
             notes.append("There are not enough readings to share out the limit, so these are shares of the tokens in the last \(window == .five ? "5 hours" : "7 days").")
             if !sharedWith.isEmpty { notes.append("They include \(others), which \(sharedWith.count > 1 ? "share" : "shares") these conversations.") }
         }
+        let listed = rows(breakdown, names: names)
         return BreakdownCard(
-            head: head, rows: rows(breakdown, names: names), note: notes.isEmpty ? nil : notes.joined(separator: " "),
+            head: head, rows: listed.rows, smaller: listed.smaller, note: notes.isEmpty ? nil : notes.joined(separator: " "),
             byTokens: breakdown.method == .tokens
         )
     }
 
-    private static func rows(_ breakdown: LimitBreakdown, names: [String: BreakdownName]) -> [BreakdownRow] {
+    private static func rows(_ breakdown: LimitBreakdown, names: [String: BreakdownName]) -> (rows: [BreakdownRow], smaller: [BreakdownRow]) {
         let percents = whole(breakdown.shares.map(\.points) + [breakdown.elsewhere], total: Int(breakdown.total.rounded()))
         var rows: [BreakdownRow] = []
-        var smallerCount = 0
-        var smallerPercent = 0
+        var smaller: [BreakdownRow] = []
         for (share, percent) in zip(breakdown.shares, percents) {
-            guard percent > 0, rows.count < listed else {
-                smallerCount += 1
-                smallerPercent += percent
-                continue
-            }
             let name = names[share.session]
             let model = share.model.isEmpty ? "" : prettyModelName(share.model)
-            rows.append(BreakdownRow(
+            let row = BreakdownRow(
                 id: share.session, kind: .conversation, title: name?.title ?? "A conversation with no title",
                 detail: [name?.project ?? "", model].filter { !$0.isEmpty }.joined(separator: ", "), percent: percent,
                 open: name?.sessionId
-            ))
+            )
+            if percent > 0, rows.count < listed { rows.append(row) } else { smaller.append(row) }
         }
-        if smallerPercent > 0 {
+        let together = smaller.reduce(0) { $0 + $1.percent }
+        if together > 0 {
             rows.append(BreakdownRow(
-                id: "smaller", kind: .smaller, title: Words.plural(smallerCount, "smaller conversation"), detail: "", percent: smallerPercent
+                id: "smaller", kind: .smaller, title: Words.plural(smaller.count, "smaller conversation"), detail: "", percent: together
             ))
+        } else {
+            smaller = []
         }
         if let last = percents.last, last > 0 {
             rows.append(BreakdownRow(
@@ -113,7 +114,7 @@ enum RealBreakdown {
                 detail: "Chat, another device, or no reading at that time", percent: last
             ))
         }
-        return rows
+        return (rows, smaller)
     }
 
     /// Whole numbers that add up to `total`: each is rounded down, then the largest remainders get one more.
