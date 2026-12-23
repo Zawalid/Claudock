@@ -127,7 +127,7 @@ struct OnboardingView: View {
         @Bindable var add = flow.add
         head(
             (flow.found?.accounts ?? 0) > 1 ? "Name the new account" : "Name your second account",
-            "The name and color go on its Claude icon, so you always know which one you are in."
+            "The name and colour go on its Claude icon, so you always know which one you are in."
         )
         TextField("Work", text: $add.label)
             .textFieldStyle(.plain)

@@ -11,7 +11,7 @@ struct AccountOverviewTab: View {
 
     var body: some View {
         let facts = model.facts(for: account.id)
-        HStack(alignment: .top, spacing: 48) {
+        SideBySide(side: 340, main: 400, spacing: 48) {
             VStack(alignment: .leading, spacing: 0) {
                 usage
                 if !summary.isMain { fromMain }
@@ -23,7 +23,7 @@ struct AccountOverviewTab: View {
                 whereItLives
                 if summary.isMain { readBy }
             }
-            .frame(width: 340, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

@@ -55,48 +55,52 @@ struct LimitsReal: View {
 
     private func rightNow(now: Date) -> some View {
         let cards = model.planCards
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 24) {
-                WatchColumnTitle("Account")
-                WatchColumnTitle("5 hours").frame(width: 190, alignment: .leading)
-                WatchColumnTitle("Week").frame(width: 190, alignment: .leading)
-                WatchColumnTitle("Last 7 days", trailing: true).frame(width: 90)
-            }
-            .padding(.bottom, 8)
-            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                let week = watch.usageDays.filter { $0.daysAgo < 7 }.reduce(0) { $0 + ($1.tokensK[card.id] ?? 0) }
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 9) {
-                            AccountDot(color: model.tint(card.id), size: 9)
-                            Text(card.account.label).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                            if let plan = card.plan { Tag(plan) }
-                        }
-                        if let alert = card.alert {
-                            Text(alert).font(.system(size: 12.5)).foregroundStyle(Tone.danger).fixedSize(horizontal: false, vertical: true)
-                        } else if let hit = watch.opusOut(card.id, now: now) {
-                            Text("Opus limit reached. " + (hit.resetsAt.map { Self.back($0, now: now) } ?? "")).font(.system(size: 12.5)).foregroundStyle(Tone.warn)
-                        }
-                        if let offer = model.continueOffer(from: card.id) {
-                            LinkButton(offer.button) { model.continueElsewhere(offer) }
-                                .help("Resume \"\(offer.shortTitle)\" in \(offer.target.label)")
-                                .padding(.vertical, 2)
-                        }
-                        Text(card.footnote).font(.system(size: 12)).foregroundStyle(Tone.faint).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    meter(card.meters.first, tint: model.tint(card.id)).frame(width: 190, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 4) {
-                        meter(card.meters.count > 1 ? card.meters[1] : nil, tint: model.tint(card.id))
-                        if card.meters.count > 2, let opus = card.meters[2].percent {
-                            Text("Opus week \(opus)%").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
-                        }
-                    }
-                    .frame(width: 190, alignment: .leading)
-                    tokens(card.id, week: week)
+        return WatchWidth { width in
+            // The meters give up some width in a small window, so the account's own lines do not stack up.
+            let meterWidth: CGFloat = width < 720 ? 160 : 190
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 20) {
+                    WatchColumnTitle("Account")
+                    WatchColumnTitle("5 hours").frame(width: meterWidth, alignment: .leading)
+                    WatchColumnTitle("Week").frame(width: meterWidth, alignment: .leading)
+                    WatchColumnTitle("Last 7 days", trailing: true).frame(width: 90)
                 }
-                .padding(.vertical, 14)
-                .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Tone.line).frame(height: 1) } }
+                .padding(.bottom, 8)
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                    let week = watch.usageDays.filter { $0.daysAgo < 7 }.reduce(0) { $0 + ($1.tokensK[card.id] ?? 0) }
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 9) {
+                                AccountDot(color: model.tint(card.id), size: 9)
+                                Text(card.account.label).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                if let plan = card.plan { Tag(plan) }
+                            }
+                            if let alert = card.alert {
+                                Text(alert).font(.system(size: 12.5)).foregroundStyle(Tone.danger).fixedSize(horizontal: false, vertical: true)
+                            } else if let hit = watch.opusOut(card.id, now: now) {
+                                Text("Opus limit reached. " + (hit.resetsAt.map { Self.back($0, now: now) } ?? "")).font(.system(size: 12.5)).foregroundStyle(Tone.warn)
+                            }
+                            if let offer = model.continueOffer(from: card.id) {
+                                LinkButton(offer.button) { model.continueElsewhere(offer) }
+                                    .help("Resume \"\(offer.shortTitle)\" in \(offer.target.label)")
+                                    .padding(.vertical, 2)
+                            }
+                            Text(card.footnote).font(.system(size: 12)).foregroundStyle(Tone.faint).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        meter(card.meters.first, tint: model.tint(card.id)).frame(width: meterWidth, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            meter(card.meters.count > 1 ? card.meters[1] : nil, tint: model.tint(card.id))
+                            if card.meters.count > 2, let opus = card.meters[2].percent {
+                                Text("Opus week \(opus)%").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
+                            }
+                        }
+                        .frame(width: meterWidth, alignment: .leading)
+                        tokens(card.id, week: week)
+                    }
+                    .padding(.vertical, 14)
+                    .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Tone.line).frame(height: 1) } }
+                }
             }
         }
     }

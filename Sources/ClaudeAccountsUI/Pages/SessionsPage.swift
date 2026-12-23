@@ -6,6 +6,7 @@ struct SessionsPage: View {
 
     @State private var menu: PopMenuSpec?
     @State private var hoveredId: String?
+    @State private var width: CGFloat = 1000
 
     private var store: SessionStore { model.workspace.sessions }
 
@@ -30,11 +31,13 @@ struct SessionsPage: View {
                             .frame(maxHeight: .infinity, alignment: .center)
                     }
                 }
-                .frame(width: 380)
+                // Narrower in a small window, so the titles in the list can still be read.
+                .frame(width: min(380, max(300, width * 0.46)))
                 .frame(maxHeight: .infinity, alignment: .topLeading)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tone.row))
                 .padding(.bottom, 24)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.top, 20)
         }
         .padding(.top, 32)
@@ -59,7 +62,7 @@ struct SessionsPage: View {
             "Sessions",
             subtitle: store.sessions.isEmpty && !model.sessionFiles.loaded
                     ? "Reading \(Words.plural(model.accounts.count, "account"))."
-                    : "\(Words.plural(store.sessions.count, "conversation")) across \(Words.plural(model.accounts.count, "account")), \(month) this month. \(several) live in more than one."
+                    : "\(Words.plural(store.sessions.count, "conversation")) across \(Words.plural(model.accounts.count, "account")), \(month) this month. \(several == 0 ? "None lives" : several == 1 ? "1 lives" : "\(several) live") in more than one."
         ) {
             Button {
                 menu = PopMenuSpec(anchor: "new", entries: model.newSessionEntries(), trailingEdge: true)

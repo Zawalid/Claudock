@@ -133,19 +133,29 @@ private struct SettingRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .medium))
-                if let detail {
-                    Text(detail).font(mono ? .system(size: 12.5, design: .monospaced) : .system(size: 12.5)).foregroundStyle(Tone.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        // A wide control goes under its words when the two do not fit side by side.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 24) {
+                words.frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) { control }
             }
-            Spacer(minLength: 8)
-            HStack(spacing: 10) { control }
+            VStack(alignment: .leading, spacing: 10) {
+                words.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) { control }
+            }
         }
         .padding(.vertical, 14)
         .overlay(alignment: .top) { if divider { Rectangle().fill(Tone.line).frame(height: 1) } }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 14, weight: .medium))
+            if let detail {
+                Text(detail).font(mono ? .system(size: 12.5, design: .monospaced) : .system(size: 12.5)).foregroundStyle(Tone.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 

@@ -340,7 +340,7 @@ private struct BackupRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 16) {
-                Text("\(row.fileCount) files").frame(minWidth: 62, alignment: .trailing)
+                Text(Words.plural(row.fileCount, "file")).frame(minWidth: 62, alignment: .trailing)
                 Text(ByteCountFormatter.string(fromByteCount: row.totalBytes, countStyle: .file)).frame(minWidth: 62, alignment: .trailing)
                 HStack(spacing: 2) {
                     iconButton("folder", "Show in Finder", reveal)

@@ -22,7 +22,7 @@ struct UnusedPage: View {
         Page {
             PageHead("Unused", subtitle: subtitle) {
                 if tab == .unused, !switchable.isEmpty {
-                    Button("Turn off all \(switchable.count)") { confirmTurnOff(switchable) }.buttonStyle(.line)
+                    Button(switchable.count == 1 ? "Turn off 1 item" : "Turn off all \(switchable.count)") { confirmTurnOff(switchable) }.buttonStyle(.line)
                 }
             }
             if model.toolUse.use == nil || !model.pluginFiles.loaded {

@@ -12,6 +12,7 @@ struct PluginsPage: View {
     @State private var query = ""
     @State private var kind = Kind.all
     @State private var open: Set<String> = []
+    @State private var tableWidth: CGFloat = 1000
 
     private var ctx: LibraryContext { LibraryContext(model: model) }
     private var lib: LibraryStore { model.workspace.library }
@@ -25,7 +26,7 @@ struct PluginsPage: View {
         Page {
             PageHead(
                 "Plugins",
-                subtitle: "\(installed.count) installed\(updateText(updates.count)). \(market.count) more to discover in \(lib.markets.count) marketplaces."
+                subtitle: "\(installed.count) installed\(updateText(updates.count)). \(market.count) more to discover in \(Words.plural(lib.markets.count, "marketplace"))."
             ) {
                 if updates.isEmpty {
                     Button("Refresh marketplaces") {
@@ -33,7 +34,7 @@ struct PluginsPage: View {
                         model.runClaude(["plugin", "marketplace", "update"], on: ids)
                     }.buttonStyle(.line)
                 } else {
-                    Button { ctx.updateAll() } label: { IconLabel("Update all \(updates.count)", symbol: "arrow.clockwise") }.buttonStyle(.keySmall)
+                    Button { ctx.updateAll() } label: { IconLabel(updates.count == 1 ? "Update 1 plugin" : "Update all \(updates.count)", symbol: "arrow.clockwise") }.buttonStyle(.keySmall)
                 }
             }
             TabBar(
@@ -97,8 +98,8 @@ struct PluginsPage: View {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: 26)
                     TableHeadText("Plugin").padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
-                    TableHeadText("Version").padding(.horizontal, 8).frame(width: 196, alignment: .leading)
-                    TableHeadText("Contents").padding(.horizontal, 8).frame(width: 132, alignment: .leading)
+                    TableHeadText("Version").padding(.horizontal, 8).frame(width: narrow ? 140 : 196, alignment: .leading)
+                    if showContents { TableHeadText("Contents").padding(.horizontal, 8).frame(width: narrow ? 96 : 132, alignment: .leading) }
                     ForEach(ids, id: \.self) { AccountColumnHead(ctx: ctx, id: $0).frame(width: 66) }
                     Color.clear.frame(width: 40)
                 }
@@ -108,9 +109,15 @@ struct PluginsPage: View {
                     if open.contains(plugin.id) { expansion(plugin) }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
             FootNote(title: "One switch per account", text: "Turning a plugin off on an account removes its skills and servers there only. Other accounts keep theirs.")
         }
     }
+
+    /// In a small window the name needs the room: the update button goes under the version.
+    private var narrow: Bool { tableWidth < 720 }
+    /// With many accounts in a small window, what a plugin contains is left to the row's details.
+    private var showContents: Bool { tableWidth - 32 - (narrow ? 140 : 196) - (narrow ? 96 : 132) - CGFloat(model.accounts.count) * 66 - 40 >= 150 }
 
     private func row(_ plugin: LibraryPlugin, ids: [String]) -> some View {
         let ctx = ctx
@@ -123,15 +130,18 @@ struct PluginsPage: View {
                 Text(plugin.by).font(.system(size: 12.5)).foregroundStyle(Tone.faint).lineLimit(1).frame(height: 18, alignment: .leading)
             }
             .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
+            let version = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+            version {
                 Text(plugin.versionText).font(.system(size: 13.5).monospacedDigit()).lineLimit(1)
                 if plugin.hasUpdate {
                     Button("Update to \(plugin.latest)") { ctx.update(plugin) }.buttonStyle(UpdateButtonStyle())
                 }
             }
-            .padding(.horizontal, 8).frame(width: 196, alignment: .leading)
-            Text(plugin.parts).font(.system(size: 12.5)).foregroundStyle(Tone.soft).lineLimit(2)
-                .padding(.horizontal, 8).frame(width: 132, alignment: .leading)
+            .padding(.horizontal, 8).frame(width: narrow ? 140 : 196, alignment: .leading)
+            if showContents {
+                Text(plugin.parts).font(.system(size: 12.5)).foregroundStyle(Tone.soft).lineLimit(2)
+                    .padding(.horizontal, 8).frame(width: narrow ? 96 : 132, alignment: .leading)
+            }
             ForEach(ids, id: \.self) { id in
                 Toggle("\(plugin.name) on \(ctx.name(id))", isOn: Binding(
                     get: { plugin.installedOn.contains(id) },
@@ -320,7 +330,7 @@ struct PluginsPage: View {
                     }
                     Spacer(minLength: 8)
                     HStack(spacing: 14) {
-                        Text("\(market.count) plugins")
+                        Text(Words.plural(market.count, "plugin"))
                         Text(market.checked)
                         if market.builtin { Tag("Built in") } else {
                             Button {

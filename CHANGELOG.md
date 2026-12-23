@@ -42,6 +42,9 @@
   once, and its numbers follow.
 - Conversations could show as none for minutes after opening the app: an early read, made before the accounts were
   known, counted as done.
+- Small windows: the agents page no longer runs off the side, and the account, project, sessions, plugins, MCP server,
+  limits, usage and settings pages stack or narrow instead of cutting words short or overlapping.
+- Counts are worded properly ("1 marketplace", "1 session"), and a conversation that ran for days says so in days.
 
 ## [0.1.1] - 2026-12-22
 

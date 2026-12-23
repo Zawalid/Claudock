@@ -143,7 +143,7 @@ struct InstructionsPage: View {
                 let readers = ctx.accounts.map(\.id).filter { lib.isShared($0) }
                 HStack(spacing: 14) {
                     Text(emphasis("The source file. ", "An account set to \"Uses Main's\" reads this one directly."))
-                        .font(.system(size: 13)).lineLimit(1)
+                        .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     HStack(spacing: 8) {
                         if readers.isEmpty { Text("No other account reads it") } else {

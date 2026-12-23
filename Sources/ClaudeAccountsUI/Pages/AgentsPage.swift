@@ -11,6 +11,9 @@ struct AgentsPage: View {
     @State private var filter = Filter.all
     @State private var saving = false
     @State private var saveTask: Task<Void, Never>?
+    /// The width of the list and editor together, to make room for the editor in a small window.
+    @State private var width: CGFloat = 1000
+    private var narrow: Bool { width < 760 }
 
     private var ctx: LibraryContext { LibraryContext(model: model) }
     private var lib: LibraryStore { model.workspace.library }
@@ -35,7 +38,7 @@ struct AgentsPage: View {
         let sharedCount = everything.filter { !ctx.sharers($0.has).isEmpty }.count
         let oneCount = everything.filter { ctx.holders($0.has).count == 1 }.count
         LibraryFrame {
-            PageHead("Agents", subtitle: "\(lib.agents.count) agents and \(lib.commands.count) commands. \(sharedCount) of them are shared with Main.") {
+            PageHead("Agents", subtitle: "\(Words.plural(lib.agents.count, "agent")) and \(Words.plural(lib.commands.count, "command")). \(sharedText(sharedCount))") {
                 Button { ctx.presentNewAgent(.command) } label: { IconLabel("New command") }.buttonStyle(.line)
                 Button { ctx.presentNewAgent(.agent) } label: { IconLabel("New agent", symbol: "plus") }.buttonStyle(.keySmall)
             }
@@ -64,15 +67,20 @@ struct AgentsPage: View {
                     }
                 } else if let selected {
                     HStack(alignment: .top, spacing: 0) {
-                        listColumn(selected).frame(width: 330)
+                        listColumn(selected).frame(width: narrow ? 220 : 330)
                         editor(selected)
                             .frame(maxWidth: .infinity)
                             .overlay(alignment: .leading) { Rectangle().fill(Tone.line).frame(width: 1) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 }
             }
             .padding(.top, 14)
         }
+    }
+
+    private func sharedText(_ count: Int) -> String {
+        count == 0 ? "None is shared with Main." : "\(count) of them \(count == 1 ? "is" : "are") shared with Main."
     }
 
     // MARK: List
@@ -245,7 +253,7 @@ struct AgentsPage: View {
                 .padding(.top, 20)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(isCommand ? "What it asks Claude to do" : "Prompt").font(.system(size: 15, weight: .semibold))
-                    Text("\(lines) lines").font(.system(size: 12.5)).foregroundStyle(Tone.faint)
+                    Text(Words.plural(lines, "line")).font(.system(size: 12.5)).foregroundStyle(Tone.faint)
                 }
                 .padding(.top, 24).padding(.bottom, 8)
                 PromptEditor(text: promptField(item), lines: lines)
@@ -255,19 +263,35 @@ struct AgentsPage: View {
                 .padding(.top, 24).padding(.bottom, 8)
                 accountRows(live)
                 Text(effect(live)).font(.system(size: 12.5)).foregroundStyle(Tone.faint).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
-                    Button { Task { await ctx.files.duplicate(live) } } label: { IconLabel("Duplicate", symbol: "doc.on.doc") }.buttonStyle(.line)
-                    Button { ctx.showInFinder(ctx.path(live, on: ctx.holders(live.has).first ?? ctx.mainID)) } label: { IconLabel("Show in Finder", symbol: "folder") }.buttonStyle(.line)
-                    Button { ctx.openInEditor(live) } label: { IconLabel("Open in editor", symbol: "pencil") }.buttonStyle(.line)
-                    Spacer(minLength: 8)
-                    Button("Delete from all") { ctx.confirmDeleteEverywhere(live) { lib.selectedAgent = nil } }.buttonStyle(DangerQuietStyle())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        fileButtons(live)
+                        Spacer(minLength: 8)
+                        deleteButton(live)
+                    }
+                    FlowLayout(spacing: 6) {
+                        fileButtons(live)
+                        deleteButton(live)
+                    }
                 }
                 .padding(.top, 22)
             }
-            .padding(.leading, 34)
+            .padding(.leading, narrow ? 20 : 34)
             .padding(.bottom, 40)
         }
         .scrollIndicators(.never)
+    }
+
+    @ViewBuilder
+    private func fileButtons(_ live: LibraryItem) -> some View {
+        let ctx = ctx
+                    Button { Task { await ctx.files.duplicate(live) } } label: { IconLabel("Duplicate", symbol: "doc.on.doc") }.buttonStyle(.line)
+                    Button { ctx.showInFinder(ctx.path(live, on: ctx.holders(live.has).first ?? ctx.mainID)) } label: { IconLabel("Show in Finder", symbol: "folder") }.buttonStyle(.line)
+                    Button { ctx.openInEditor(live) } label: { IconLabel("Open in editor", symbol: "pencil") }.buttonStyle(.line)
+    }
+
+    private func deleteButton(_ live: LibraryItem) -> some View {
+        Button("Delete from all") { ctx.confirmDeleteEverywhere(live) { lib.selectedAgent = nil } }.buttonStyle(DangerQuietStyle())
     }
 
     private func displayPath(_ item: LibraryItem) -> String {
@@ -314,7 +338,9 @@ struct AgentsPage: View {
             ForEach(Array(ctx.accounts.map(\.id).enumerated()), id: \.element) { index, id in
                 if index > 0 { Rectangle().fill(Tone.line).frame(height: 1) }
                 let current: Holding? = item.has[id]
-                HStack(spacing: 10) {
+                // In a small window the name goes above its choices, so none of them is cut short.
+                let row = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+                row {
                     HStack(spacing: 9) {
                         ctx.avatar(id, 22)
                         Text(ctx.name(id)).font(.system(size: 14, weight: .medium)).lineLimit(1)

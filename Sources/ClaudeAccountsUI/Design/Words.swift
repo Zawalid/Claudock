@@ -20,9 +20,10 @@ enum Words {
         return date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "en_GB")))
     }
 
-    /// "52 min", "2 h 11 min".
+    /// "52 min", "2 h 11 min", and from two days on "79 days".
     static func duration(_ minutes: Int) -> String {
-        minutes >= 60 ? "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min" : "\(minutes) min"
+        if minutes >= 2 * 1440 { return "\(minutes / 1440) days" }
+        return minutes >= 60 ? "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min" : "\(minutes) min"
     }
 
     /// "41 min", "1 h 52 min", "3 d 5 h": time until something.
@@ -42,6 +43,11 @@ enum Words {
     /// "1 commit", "3 commits".
     static func plural(_ count: Int, _ one: String, _ many: String? = nil) -> String {
         "\(count) \(count == 1 ? one : (many ?? one + "s"))"
+    }
+
+    /// The word alone, for a label under its number: "commit" under 1, "commits" under 3.
+    static func noun(_ count: Int, _ one: String) -> String {
+        count == 1 ? one : one + "s"
     }
 
     /// The group a conversation falls in when a list is grouped by time.

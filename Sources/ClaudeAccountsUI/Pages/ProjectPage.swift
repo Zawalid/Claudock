@@ -40,16 +40,19 @@ struct ProjectPage: View {
         let sessions = store.sessions(in: project.id)
         let servers = store.servers(of: project.id)
         let preferred = store.defaultAccount(of: project)
+        let messages = sessions.reduce(0) { $0 + $1.messages }
+        let files = sessions.reduce(0) { $0 + $1.files }
+        let commits = sessions.reduce(0) { $0 + $1.commits }
         return Page() {
             Crumb(title: "Projects") { model.selection = .projects }
             head(project, preferred: preferred)
             tags(project).padding(.top, 12)
             StatStrip(stats: [
-                Stat(value: "\(sessions.count)", label: "sessions"),
-                Stat(value: "\(sessions.reduce(0) { $0 + $1.messages })", label: "messages"),
+                Stat(value: "\(sessions.count)", label: Words.noun(sessions.count, "session")),
+                Stat(value: "\(messages)", label: Words.noun(messages, "message")),
                 Stat(value: Words.tokens(k: sessions.reduce(0) { $0 + $1.tokensK }), label: "tokens"),
-                Stat(value: "\(sessions.reduce(0) { $0 + $1.files })", label: "files changed"),
-                Stat(value: "\(sessions.reduce(0) { $0 + $1.commits })", label: "commits"),
+                Stat(value: "\(files)", label: Words.noun(files, "file") + " changed"),
+                Stat(value: "\(commits)", label: Words.noun(commits, "commit")),
             ])
             TabBar(items: [
                 .init(id: .sessions, title: "Sessions", count: "\(sessions.count)"),
@@ -57,12 +60,12 @@ struct ProjectPage: View {
                 .init(id: .servers, title: "Servers", count: "\(servers.count)"),
                 .init(id: .activity, title: "Activity", count: nil),
             ], selection: $tab)
-            HStack(alignment: .top, spacing: 36) {
+            SideBySide(side: 320, main: 420, spacing: 36, stackedSpacing: 22) {
                 tabBody(project, sessions: sessions, servers: servers)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 side(project, preferred: preferred)
                     .padding(20)
-                    .frame(width: 320, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tone.row))
             }
             .padding(.top, 22)

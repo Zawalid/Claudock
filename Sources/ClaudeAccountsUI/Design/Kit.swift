@@ -24,6 +24,54 @@ struct Page<Content: View>: View {
     }
 }
 
+/// A main column with a side column of a fixed width beside it, or under it when both do not fit.
+/// It takes exactly two views.
+struct SideBySide: Layout {
+    var side: CGFloat
+    /// The narrowest the main column gets before the side column moves under it.
+    var main: CGFloat
+    var spacing: CGFloat
+    var stackedSpacing: CGFloat = 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let width = width(proposal)
+        return CGSize(width: width, height: frames(width, subviews).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        for (view, frame) in zip(subviews, frames(bounds.width, subviews)) {
+            view.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    private func width(_ proposal: ProposedViewSize) -> CGFloat {
+        let wanted = proposal.width ?? main + spacing + side
+        return wanted.isFinite ? wanted : main + spacing + side
+    }
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        guard subviews.count == 2 else { return [] }
+        func height(_ index: Int, _ width: CGFloat) -> CGFloat {
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        if width >= main + spacing + side {
+            let first = width - spacing - side
+            return [
+                CGRect(x: 0, y: 0, width: first, height: height(0, first)),
+                CGRect(x: width - side, y: 0, width: side, height: height(1, side)),
+            ]
+        }
+        let first = height(0, width)
+        return [
+            CGRect(x: 0, y: 0, width: width, height: first),
+            CGRect(x: 0, y: first + stackedSpacing, width: width, height: height(1, width)),
+        ]
+    }
+}
+
 /// The head of a page: a 28 pt bold title, one grey line with real numbers, buttons at the right.
 struct PageHead<Actions: View>: View {
     var title: String

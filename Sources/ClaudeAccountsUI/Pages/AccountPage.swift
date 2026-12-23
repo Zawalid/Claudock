@@ -89,6 +89,8 @@ private struct AccountHero: View {
                 }
                 moreMenu
             }
+            // The buttons keep their words; the column beside them wraps instead.
+            .fixedSize()
         }
     }
 

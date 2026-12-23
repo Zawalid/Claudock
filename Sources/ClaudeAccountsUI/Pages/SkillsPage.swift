@@ -28,7 +28,7 @@ struct SkillsPage: View {
         let ctx = ctx
         let shared = lib.skills.filter { !ctx.sharers($0.has).isEmpty }.count
         LibraryFrame {
-            PageHead("Skills", subtitle: "\(lib.skills.count) skills across \(ctx.accounts.count) accounts, \(shared) of them shared with Main.") {
+            PageHead("Skills", subtitle: "\(Words.plural(lib.skills.count, "skill")) across \(Words.plural(ctx.accounts.count, "account")), \(shared) of them shared with Main.") {
                 Button { ctx.presentImportSkill() } label: { IconLabel("Import skill", symbol: "square.and.arrow.down") }.buttonStyle(.line)
                 Button { ctx.presentNewSkill() } label: { IconLabel("New skill", symbol: "plus") }.buttonStyle(.keySmall)
             }

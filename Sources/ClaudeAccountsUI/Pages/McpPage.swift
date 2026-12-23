@@ -27,7 +27,9 @@ struct McpPage: View {
     }
 
     private var selected: McpServer? { lib.selectedServer.flatMap { lib.server($0) } }
-    private var showExtras: Bool { selected == nil || listWidth >= 600 }
+    private var showExtras: Bool { selected == nil ? listWidth >= 520 : listWidth >= 600 }
+    /// "Not checked" is written out only when every account column has room for it; else the dot alone.
+    private var showWords: Bool { listWidth >= 150 + (showExtras ? 228 : 0) + CGFloat(model.accounts.count) * 104 }
 
     private func sourceText(_ server: McpServer) -> String {
         switch server.source {
@@ -43,7 +45,7 @@ struct McpPage: View {
         LibraryFrame {
             PageHead(
                 "MCP servers",
-                subtitle: "\(lib.servers.count) servers, \(pluginCount) from plugins. Read from your accounts' files; whether each one starts is checked in Terminal."
+                subtitle: "\(Words.plural(lib.servers.count, "server")), \(pluginCount) from plugins. Read from your accounts' files; whether each one starts is checked in Terminal."
             ) {
                 Button { ctx.presentAddServer() } label: { IconLabel("Add a server", symbol: "plus") }.buttonStyle(.keySmall)
             }
@@ -61,7 +63,7 @@ struct McpPage: View {
                     .frame(maxWidth: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
                 if let selected {
-                    detail(selected).frame(width: 340)
+                    detail(selected).frame(width: listWidth < 320 ? 300 : 340)
                 }
             }
             .padding(.top, 14)
@@ -102,9 +104,9 @@ struct McpPage: View {
                 TableHeadText("Server").padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
                 if showExtras {
                     TableHeadText("Type").padding(.horizontal, 8).frame(width: 78, alignment: .leading)
-                    TableHeadText("From").padding(.horizontal, 8).frame(width: 156, alignment: .leading)
+                    TableHeadText("From").padding(.horizontal, 8).frame(width: 150, alignment: .leading)
                 }
-                ForEach(ids, id: \.self) { AccountColumnHead(ctx: ctx, id: $0).frame(width: 84) }
+                ForEach(ids, id: \.self) { AccountColumnHead(ctx: ctx, id: $0).frame(width: showWords ? 104 : 60) }
             }
             HeadRule()
             ForEach(servers) { server in
@@ -113,10 +115,10 @@ struct McpPage: View {
                         .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
                     if showExtras {
                         Tag(server.transport).padding(.horizontal, 8).frame(width: 78, alignment: .leading)
-                        fromLabel(server).padding(.horizontal, 8).frame(width: 156, alignment: .leading)
+                        fromLabel(server).padding(.horizontal, 8).frame(width: 150, alignment: .leading)
                     }
                     ForEach(ids, id: \.self) { id in
-                        McpStatus(added: server.accounts.contains(id), showWord: showExtras).frame(width: 84)
+                        McpStatus(added: server.accounts.contains(id), showWord: showWords).frame(width: showWords ? 104 : 60)
                     }
                 }
                 .frame(minHeight: 43)

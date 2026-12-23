@@ -230,7 +230,7 @@ private struct UsageStat: View {
                 }
                 .lineLimit(1)
                 Text(label).font(.system(size: 12.5)).foregroundStyle(Tone.soft).padding(.top, 1)
-                Text(note).font(.system(size: 12.5)).foregroundStyle(Tone.faint).lineLimit(1).minimumScaleFactor(0.9).padding(.top, 2)
+                Text(note).font(.system(size: 12.5)).foregroundStyle(Tone.faint).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.trailing, last ? 0 : 24)

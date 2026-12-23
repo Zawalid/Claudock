@@ -23,10 +23,11 @@ struct ProjectsPage: View {
     var body: some View {
         let dirty = store.projects.filter { $0.dirty > 0 }.count
         let without = store.projects.filter { !$0.hasInstructions }.count
+        let changed = dirty == 0 ? "None has changes that are not committed." : "\(dirty) \(dirty == 1 ? "has" : "have") changes that are not committed."
         Page() {
             PageHead(
                 "Projects",
-                subtitle: "\(Words.plural(store.projects.count, "folder")) you have worked in with Claude. \(dirty) \(dirty == 1 ? "has" : "have") changes that are not committed."
+                subtitle: "\(Words.plural(store.projects.count, "folder")) you have worked in with Claude. \(changed)"
             ) {
                 Button {
                     Task { await model.startSessionInFolder() }
