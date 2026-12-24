@@ -29,7 +29,7 @@ struct SettingsPage: View {
             case .appearance: return "How the app looks and what the sidebar shows."
             case .safety: return "How careful this app is with your files."
             case .terminal: return "The commands for each account, and how your shell finds them."
-            case .keyboard: return "The shortcuts of this app. They are fixed."
+            case .keyboard: return "Choose the keys that open the session panel. The other shortcuts are fixed."
             case .advanced: return "Where things live, and ways to start over."
             }
         }
@@ -206,9 +206,6 @@ private struct GeneralForm: View {
             SettingRow("Account for new projects", "A project with no conversations yet, and none chosen on its page, opens with this account.") {
                 choice("Account for new projects", $settings.defaultAccount, [("", "The main account")] + model.accounts.filter { !$0.isDefault }.map { ($0.id, $0.label) })
             }
-            SettingRow("Session panel", settings.shortcutProblem ?? "Press these keys in any app to see what every running session is doing, and jump to one. With them on, \(Brand.productName) keeps running when its window is closed.") {
-                choice("Session panel shortcut", $settings.panelShortcut, PanelShortcut.allCases.map { ($0, $0.title) })
-            }
         }
         Group("This version") {
             if model.updates.isAvailable {
@@ -226,6 +223,74 @@ private struct GeneralForm: View {
     }
 }
 
+/// The keys that open the session panel: press the button, then the keys.
+private struct PanelShortcutRow: View {
+    let settings: WindowSettings
+    @State private var refused: String?
+    @State private var monitor: Any?
+    /// A click on the button itself is left to the button.
+    @State private var overButton = false
+
+    private var recording: Bool { settings.recordingShortcut }
+
+    var body: some View {
+        SettingRow("Shortcut", detail, divider: false) {
+            Button(recording ? "Press the keys" : settings.panelShortcut == .off ? "Choose keys" : settings.panelShortcut.title) {
+                if recording { stop() } else { start() }
+            }
+            .buttonStyle(.line)
+            .onHover { overButton = $0 }
+            .accessibilityLabel(recording ? "Press the keys, or Escape to keep the current ones" : "Change the shortcut, now \(settings.panelShortcut.title)")
+            if !recording, settings.panelShortcut != .off {
+                Button("Turn off") { settings.panelShortcut = .off }.buttonStyle(.line)
+            }
+            if !recording, settings.panelShortcut != .standard {
+                Button("Use \(PanelShortcut.standard.title)") { settings.panelShortcut = .standard }.buttonStyle(.line)
+            }
+        }
+        .onDisappear { stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
+    }
+
+    private var detail: String {
+        if recording { return refused ?? "Press the keys you want. Escape keeps the current ones, Delete turns the shortcut off." }
+        return settings.shortcutProblem
+            ?? "Opens the panel from any app. While one is set, \(Brand.productName) keeps running when its window is closed."
+    }
+
+    private func start() {
+        refused = nil
+        settings.recordingShortcut = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { event in
+            let taken = MainActor.assumeIsolated { take(event) }
+            return taken ? nil : event
+        }
+    }
+
+    /// True for a key, which is for choosing and goes no further.
+    private func take(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else {
+            if !overButton { stop() }
+            return false
+        }
+        switch PanelShortcut.record(keyCode: event.keyCode, flags: event.modifierFlags, character: event.characters(byApplyingModifiers: [])) {
+        case .set(let shortcut):
+            stop()
+            settings.panelShortcut = shortcut
+        case .cancel: stop()
+        case .refused(let why): refused = why
+        }
+        return true
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if recording { settings.recordingShortcut = false }
+    }
+}
+
 private struct AppearanceForm: View {
     let model: AppModel
     @Bindable var settings: WindowSettings
@@ -240,6 +305,9 @@ private struct AppearanceForm: View {
             Group("Menu bar") {
                 SettingRow("Numbers next to the icon", "The 5-hour and weekly percentages of one account. The account in use is the one whose Claude is open, the fuller one when several are. How they look is chosen from the gear in the menu bar panel.", divider: false) {
                     choice("Numbers next to the icon", $settings.menuBarNumbers, [("", "Account in use")] + model.accounts.map { ($0.id, $0.label) } + [("off", "None")])
+                }
+                SettingRow("Sessions waiting for you", "How many wait for your permission or an answer, in orange beside the icon.") {
+                    switchView("Sessions waiting for you", $settings.showsWaiting)
                 }
             }
         }
@@ -404,6 +472,7 @@ private struct KeyboardForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Group("Session panel") { PanelShortcutRow(settings: model.workspace.settings) }
             ForEach(groups, id: \.0) { group, rows in
                 Text(group).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tone.soft)
                     .padding(.top, 24).padding(.bottom, 6)

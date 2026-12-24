@@ -21,6 +21,8 @@ final class WindowSettings {
         var menuBarNumbers: String?
         /// Absent means everything as it comes.
         var menuBar: MenuBarLook?
+        /// Absent means the number is shown.
+        var hideWaiting: Bool?
     }
 
     var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
@@ -48,10 +50,18 @@ final class WindowSettings {
     /// The keys that open the session panel from anywhere.
     var panelShortcut = PanelShortcut.current {
         didSet {
-            UserDefaults.standard.set(panelShortcut.rawValue, forKey: PanelShortcut.key)
+            UserDefaults.standard.set(panelShortcut.stored, forKey: PanelShortcut.key)
             shortcutChanged?(panelShortcut)
         }
     }
+    /// New keys are being chosen: the shortcut is let go meanwhile, so that pressing it records it.
+    var recordingShortcut = false {
+        didSet {
+            if recordingShortcut != oldValue { shortcutChanged?(recordingShortcut ? .off : panelShortcut) }
+        }
+    }
+    /// The number of sessions waiting for you, beside the menu bar icon.
+    var showsWaiting = true { didSet { save() } }
     /// Why the shortcut could not be set up.
     var shortcutProblem: String?
     @ObservationIgnored var shortcutChanged: ((PanelShortcut) -> Void)?
@@ -84,7 +94,8 @@ final class WindowSettings {
     var saved: Saved {
         Saved(
             openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue,
-            menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers, menuBar: menuBar == MenuBarLook() ? nil : menuBar
+            menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers, menuBar: menuBar == MenuBarLook() ? nil : menuBar,
+            hideWaiting: showsWaiting ? nil : true
         )
     }
 
@@ -108,6 +119,7 @@ final class WindowSettings {
         sessionsIn = saved.sessionsIn.flatMap(SessionHome.init(rawValue:)) ?? .app
         menuBarNumbers = saved.menuBarNumbers ?? ""
         menuBar = saved.menuBar ?? MenuBarLook()
+        showsWaiting = saved.hideWaiting != true
         isLoading = false
         changed?()
     }
@@ -142,6 +154,7 @@ final class WindowSettings {
         sessionsIn = .app
         menuBarNumbers = ""
         menuBar = MenuBarLook()
-        panelShortcut = .optionCommandK
+        panelShortcut = .standard
+        showsWaiting = true
     }
 }

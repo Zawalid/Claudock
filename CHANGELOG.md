@@ -5,8 +5,9 @@
 - A session panel on ⌥⌘K, from any app: every running Claude Code session in one list across accounts, the ones
   waiting for you first, then what the others are doing and how far along they are, then the ones that finished.
   Search it (older conversations too), press Return to jump to a session, ⌘K for more. The menu bar shows how many
-  are waiting and has a button for the panel. Settings changes the shortcut or turns it off; with it on, Claudock
-  keeps running when its window is closed.
+  are waiting and has a button for the panel. Settings has a recorder for any keys you like (under Keyboard) and a
+  switch for the waiting count (under Appearance); with a shortcut set, Claudock keeps running when its window is
+  closed.
 - With limit alerts on, a notification when an account runs out. When another account has room, it has a button to
   continue the conversation that was running there; clicking the notification opens the session panel on it.
 

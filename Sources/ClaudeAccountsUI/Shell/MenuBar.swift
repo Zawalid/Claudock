@@ -29,7 +29,7 @@ public struct MenuBarLabel: View {
         let _ = MainWindow.opener = { [openWindow] in openWindow(id: "main") }
         let gauges = model.menuBarGauges
         let limit = model.menuBarShowsLimit
-        let waiting = model.live.waiting
+        let waiting = model.workspace.settings.showsWaiting ? model.live.waiting : 0
         Image(nsImage: MenuBarSpark.image(
             atLimit: limit, numbers: model.menuBarNumbers, look: model.workspace.settings.menuBar, waiting: waiting
         ))

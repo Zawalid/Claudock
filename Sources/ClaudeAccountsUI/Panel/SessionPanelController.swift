@@ -38,7 +38,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
             while !Task.isCancelled {
                 guard let self else { return }
                 // The panel reads for itself while it is open.
-                if app.showsMenuBarItem, !isOpen { await app.live.read() }
+                if app.showsMenuBarItem, app.workspace.settings.showsWaiting, !isOpen { await app.live.read() }
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
             }
         }
