@@ -143,11 +143,11 @@ private let live = [
 
     @Test func runningProjectsNeverShareAColourHoweverManyOldOnesThereAre() {
         let old = (1...20).map { "old-\($0)" }
-        let names = SessionPanelModel.colourOrder(running: ["portfolio", "Me", "Me", "api"], others: old + ["Me"])
-        #expect(Array(names.prefix(3)) == ["Me", "api", "portfolio"])
+        let names = SessionPanelModel.colourOrder(running: ["web", "Docs", "Docs", "api"], others: old + ["Docs"])
+        #expect(Array(names.prefix(3)) == ["Docs", "api", "web"])
         #expect(names.count == 23 && Set(names).count == 23)
         let colours = MenuBarHue.indices(names)
-        #expect(Set(["Me", "api", "portfolio"].compactMap { colours[$0] }).count == 3)
+        #expect(Set(["Docs", "api", "web"].compactMap { colours[$0] }).count == 3)
     }
 
     @Test func keys() {

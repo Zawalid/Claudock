@@ -2,22 +2,19 @@
 
 ## [Unreleased]
 
+- A session panel on ⌥⌘K, from any app: every running Claude Code session across accounts, listed under its project
+  with the ones waiting for you on top (⌘G lists them by status instead). Each has a ring for how far its plan is, and
+  the chosen one shows what you last asked, what Claude said since and how full its context is. Press Return to jump
+  to a session, ⌘K for more, or type to search, older conversations too. The menu bar shows how many are waiting and
+  has a button for the panel. Settings has a recorder for any keys you like (under Keyboard) and a switch for the
+  waiting count (under Appearance); with a shortcut set, Claudock keeps running when its window is closed.
+- With limit alerts on, a notification when an account runs out. When another account has room, it has a button to
+  continue the conversation that was running there; clicking the notification opens the session panel on it.
 - Add from GitHub (Skills, Plugins and ⌘K): paste a link to a public repository, see the skills and plugins in it and
   what each one runs, then add the ones you tick to the accounts you tick. Plugins of a marketplace are installed by
   Claude Code, with each command and its answer shown. Skills are copied, can be undone, and remember where they came
   from. A name that is already there is never replaced.
 - Fixed: a name with unusual characters in it could get out of its quotes in a command run in Terminal.
-- A session panel on ⌥⌘K, from any app: every running Claude Code session in one list across accounts, the ones
-  waiting for you first, then what the others are doing and how far along they are, then the ones that finished.
-  Search it (older conversations too), press Return to jump to a session, ⌘K for more. The menu bar shows how many
-  are waiting and has a button for the panel. Settings has a recorder for any keys you like (under Keyboard) and a
-  switch for the waiting count (under Appearance); with a shortcut set, Claudock keeps running when its window is
-  closed.
-- The session panel lists sessions under their projects, with what needs you on top; ⌘G switches to by status. Each
-  has a ring for how far its plan is, and the chosen one shows what you last asked, what Claude said since and how
-  full its context is.
-- With limit alerts on, a notification when an account runs out. When another account has room, it has a button to
-  continue the conversation that was running there; clicking the notification opens the session panel on it.
 
 ## [0.3.0] - 2026-12-23
 
