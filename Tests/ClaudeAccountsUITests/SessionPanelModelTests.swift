@@ -94,6 +94,30 @@ private struct Panel {
 
 @MainActor
 @Suite struct SessionPanelModelTests {
+    @Test func switchingGroupingRedrawsTheRowsOfAnOpenPanel() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        // A plan gives the working session a still ring in place of a spinner, so that two drawings can be compared.
+        let steps = [["content": "Read it", "status": "completed"], ["content": "Change it", "status": "in_progress"]]
+        try Panel.transcript(work, in: panel.box.home.appendingPathComponent(".claude", isDirectory: true), [
+            ["type": "custom-title", "customTitle": "Add tests for checkout"],
+            ["type": "assistant", "message": ["id": "p", "content": [["type": "tool_use", "id": "p", "name": "TodoWrite", "input": ["todos": steps]]]]],
+        ])
+        await panel.app.live.read()
+        panel.state.opened()
+
+        for (from, to) in [(PanelGrouping.project, PanelGrouping.status), (.status, .project)] {
+            panel.state.group(by: from)
+            let open = PanelDrawing(panel.state)
+            let before = try await open.list()
+            panel.state.group(by: to)
+            let after = try await open.list()
+            let fresh = try await PanelDrawing(panel.state).list()
+            #expect(before != fresh, "the two groupings draw the same, so this shows nothing")
+            #expect(after == fresh, "switching from \(from) to \(to) kept rows as they were")
+        }
+    }
+
     @Test func readsWhatIsRunningAndSelectsWhatWaits() async throws {
         let panel = try await Panel()
         defer { panel.box.cleanup() }

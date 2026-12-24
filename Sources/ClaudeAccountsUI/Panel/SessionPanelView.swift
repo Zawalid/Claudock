@@ -233,6 +233,8 @@ private struct PanelList: View {
                     }
                 }
                 .padding(.horizontal, 8)
+                // Built again for the other grouping: a lazy stack keeps a row that moves between sections as it was.
+                .id(state.panel.grouping)
             }
             // Keeps the chosen row clear of the floating bar.
             .safeAreaPadding(.bottom, 58)
