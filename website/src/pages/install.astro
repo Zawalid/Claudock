@@ -1,0 +1,44 @@
+---
+import Base from '../layouts/Base.astro';
+import Brew from '../components/Brew.astro';
+import { links, site, version } from '../data/site';
+---
+<Base
+  title="Install Claudock on your Mac"
+  description="Download Claudock as a DMG or install it with Homebrew, add your second Claude account, and keep the app up to date."
+  path="/install/"
+>
+  <article class="page">
+    <h1>Install Claudock</h1>
+    <p class="lead">Version {version}. You need macOS {site.minimumMacOS} or later and the Claude desktop app in Applications.</p>
+
+    <h2>Download</h2>
+    <ol>
+      <li>Download <a href={links.download}>Claudock.dmg</a> from the latest release.</li>
+      <li>Open it and drag Claudock to Applications.</li>
+      <li>Open Claudock. The app is signed with a Developer ID and notarized by Apple.</li>
+    </ol>
+
+    <h2>Or with Homebrew</h2>
+    <p>Homebrew asks you to trust a third party tap before installing from it, so run both lines, one at a time.</p>
+    <Brew />
+
+    <h2>Your first run</h2>
+    <p>
+      A welcome screen offers to set up a second account: its name, what its Terminal command shares with your first one,
+      signing in, and bringing your conversations over. You can skip it and open it again from the Help menu.
+    </p>
+    <p>Back up now, on the Backups page, is a good first step before changing anything.</p>
+
+    <h2>Updates</h2>
+    <p>
+      Claudock does not check for updates by itself. In Settings, press <strong>Check now</strong> or turn on the daily
+      check. With Homebrew, <code>brew upgrade --cask claudock</code> works too.
+    </p>
+
+    <h2>The command line tool</h2>
+    <p>The app carries a tool called <code>claude-accounts</code>. To call it from anywhere, run this once:</p>
+    <p><code>"/Applications/Claudock.app/Contents/Helpers/claude-accounts" install-cli</code></p>
+    <p>It creates a link to the tool in <code>~/.local/bin</code>.</p>
+  </article>
+</Base>

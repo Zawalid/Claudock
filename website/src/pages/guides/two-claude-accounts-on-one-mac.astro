@@ -1,0 +1,37 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base
+  title="How to use two Claude accounts on one Mac"
+  description="Run two Claude desktop apps and two Claude Code sign-ins side by side on macOS, by hand or with the free Claudock app."
+  path="/guides/two-claude-accounts-on-one-mac/"
+>
+  <article class="page">
+    <h1>How to use two Claude accounts on one Mac</h1>
+    <p class="lead">A work account and a personal one can both stay signed in. Here is the manual way, then the shorter one.</p>
+
+    <h2>The desktop app, by hand</h2>
+    <p>The Claude app keeps one sign-in per data folder. Start a second copy with its own folder:</p>
+    <p><code>open -n -a Claude --args --user-data-dir="$HOME/Library/Application Support/Claude-Work"</code></p>
+    <p>Sign in with the second account in the window that opens. Use the same line next time to get that account back.</p>
+
+    <h2>Claude Code in Terminal, by hand</h2>
+    <p>Claude Code keeps its sign-in and history in a config folder, which you can choose:</p>
+    <p><code>CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude</code></p>
+    <p>Add it to <code>~/.zshrc</code> as an alias if you use it often:</p>
+    <p><code>alias claude-work='CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude'</code></p>
+
+    <h2>What the manual way leaves out</h2>
+    <ul>
+      <li>Both desktop windows look the same in the Dock.</li>
+      <li>Each account has its own conversation list, skills, agents and instructions.</li>
+      <li>You find out an account is at its limit when Claude says so.</li>
+    </ul>
+
+    <h2>With Claudock</h2>
+    <p>
+      <a href="/">Claudock</a> is a free, open source Mac app that does the same setup for you, gives each extra account
+      its own app and icon, keeps conversations in step and shows the limits of every account. <a href="/install/">Install it</a>.
+    </p>
+  </article>
+</Base>

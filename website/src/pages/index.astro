@@ -1,0 +1,696 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Stage from '../components/Stage.astro';
+import Win from '../components/Win.astro';
+import Brew from '../components/Brew.astro';
+import { faq } from '../data/faq';
+import { links, site } from '../data/site';
+import icon from '../assets/icon.png';
+import limits from '../assets/shots/limits.png';
+import sessions from '../assets/shots/sessions.png';
+import accounts from '../assets/shots/accounts.png';
+import addAccount from '../assets/shots/add-account.png';
+import signIn from '../assets/shots/sign-in.png';
+import panelAll from '../assets/shots/panel-all-light.png';
+import panelWork from '../assets/shots/panel-work.png';
+import panelSkills from '../assets/shots/panel-skills.png';
+import tileMcp from '../assets/shots/tile-mcp.png';
+import tileBackups from '../assets/shots/tile-backups.png';
+import tileActivity from '../assets/shots/tile-activity.png';
+
+const faqLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+};
+
+const tabs = [
+  { id: 'name', title: 'Name it', text: 'Pick a name and a colour. It gets its own app in Applications and its own command in Terminal, and you see both before they are made.' },
+  { id: 'signin', title: 'Sign in once', text: 'Open the new app and sign in there with that account. Both stay signed in from then on.' },
+  { id: 'each', title: 'Watch it from the menu bar', text: 'Each account has its own page: its limits, what used them, its sessions and its projects.' },
+];
+---
+<Base extraJsonLd={[faqLd]}>
+  <section class="hero wrap">
+    <h1>Every Claude account, <br />side by side.</h1>
+    <div class="pitch">
+      <p>
+        Claudock gives each account its own app, shows how close each one is to its limits, and lets you pick a Claude Code
+        conversation up in whichever account has room.
+      </p>
+      <p class="actions">
+        <a class="button" href={links.download}>Download for Mac</a>
+        <a class="how" href="/install/">or use Homebrew</a>
+      </p>
+      <p class="needs">Free and open source. macOS {site.minimumMacOS} or later.</p>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <Stage tone="plum" class="desktop">
+      <div class="menubar" aria-hidden="true">
+        <b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span>
+        <span class="status">
+          <svg viewBox="-10 -10 20 20">
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+              <rect x="-1.5" y="-9" width="3" height="6" rx="1.5" fill={a === 0 ? '#ff453a' : '#fff'} transform={`rotate(${a})`} />
+            ))}
+          </svg>
+          <span class="percent"><i>100%</i><i>61%</i></span>
+        </span>
+        <span>Fri 08:00</span>
+      </div>
+      <Win class="behind" shot={accounts} alt="All accounts: Work and Personal side by side, with their conversations and limits." eager />
+      <div class="panel">
+        <Image src={panelAll} alt="The Claudock menu bar panel: both accounts with their 5 hour and weekly limits, and the last conversations." widths={[360, 680]} sizes="(max-width: 720px) 80vw, 300px" loading="eager" />
+      </div>
+    </Stage>
+  </div>
+
+  <section class="feature wrap" id="limits">
+    <div class="head">
+      <h2>See who has room.</h2>
+      <p>The 5 hour and weekly percentages of every account, in one window and in the menu bar, before Claude tells you to stop.</p>
+    </div>
+    <Stage tone="cobalt">
+      <Win class="solo" shot={limits} alt="The Limits page, with each account's 5 hour and weekly percentages and the conversations that used them." />
+    </Stage>
+    <ul class="notes">
+      <li><h3>Both limits, every account</h3><p>With the time each one comes back, and which account has the most left.</p></li>
+      <li><h3>A notice before you run out</h3><p>Turn it on and macOS tells you at 90 percent, and again when a full account has room.</p></li>
+      <li><h3>What used it</h3><p>An estimate of which conversations filled each window, from your own transcripts.</p></li>
+    </ul>
+  </section>
+
+  <section class="feature wrap">
+    <div class="head">
+      <h2>Find the conversation you meant.</h2>
+      <p>One list for all your accounts. Search what you and Claude actually wrote, not only the titles.</p>
+    </div>
+    <Stage tone="jade">
+      <Win class="solo" shot={sessions} alt="The Sessions page searching for the word coupon, showing the matching sentences and opening one conversation." />
+    </Stage>
+    <ul class="notes">
+      <li><h3>The sentence, not just the title</h3><p>Matching lines are shown with your words marked, and the conversation opens at that spot.</p></li>
+      <li><h3>Carry on where you like</h3><p>Resume in the Claude app or in Terminal, in the account that still has room.</p></li>
+      <li><h3>Kept as long as you want</h3><p>Claude Code deletes Terminal conversations after 30 days unless told otherwise. Claudock lets you say otherwise.</p></li>
+    </ul>
+  </section>
+
+  <section class="feature wrap" id="accounts">
+    <div class="head">
+      <h2>Add an account. Stay signed in.</h2>
+      <p>No signing out and back in. Each account keeps its own sign-in, and can share your skills, agents and instructions.</p>
+    </div>
+    <div class="switcher" data-tabs>
+      <div class="list" role="tablist" aria-label="Adding an account" aria-orientation="vertical">
+        {tabs.map((tab, i) => (
+          <button type="button" role="tab" id={`tab-${tab.id}`} aria-controls={`panel-${tab.id}`} aria-selected={i === 0}>
+            <strong>{tab.title}</strong>
+            <span>{tab.text}</span>
+          </button>
+        ))}
+      </div>
+      <Stage tone="clay" class="shown">
+        <div role="tabpanel" id="panel-name" aria-labelledby="tab-name">
+          <Image class="sheet" src={addAccount} alt="The Add an account dialog: a name, a badge and a colour, with the app, list entry and Terminal command it will make." widths={[640, 1108]} sizes="(max-width: 720px) 90vw, 565px" />
+        </div>
+        <div role="tabpanel" id="panel-signin" aria-labelledby="tab-signin">
+          <Image class="sheet ready-sheet" src={signIn} alt="The last step: the new account is ready, with its app, its entry and its Terminal command, and the steps to sign in." widths={[640, 1114]} sizes="(max-width: 720px) 90vw, 500px" />
+        </div>
+        <div role="tabpanel" id="panel-each" aria-labelledby="tab-each">
+          <Image class="tall" src={panelWork} alt="The menu bar page of the Work account: its limits, what used them, sessions, projects and tokens." widths={[360, 680]} sizes="300px" />
+        </div>
+      </Stage>
+    </div>
+  </section>
+
+  <section class="feature wrap">
+    <div class="head">
+      <h2>And the rest of your setup.</h2>
+      <p>The things you would otherwise edit by hand in hidden folders, in one place for every account.</p>
+    </div>
+    <ul class="tiles">
+      <li class="skills">
+        <h3>Skills and plugins, on or off</h3>
+        <p>Switch them per account from the menu bar, without deleting anything.</p>
+        <Image src={panelSkills} alt="A list of skills and plugins, each with a switch." widths={[360, 680]} sizes="340px" />
+      </li>
+      <li class="mcp">
+        <h3>MCP servers</h3>
+        <p>Which account has which, and its settings, with secrets hidden.</p>
+        <Image src={tileMcp} alt="The details of an MCP server, added on one account and not the other." widths={[380, 760]} sizes="340px" />
+      </li>
+      <li class="alerts">
+        <h3>A nudge in time</h3>
+        <p>macOS notifications, off until you turn them on.</p>
+        <div class="notice">
+          <Image src={icon} alt="" width={38} height={38} densities={[1, 2, 3]} />
+          <p><strong>Work is nearly full</strong><br />5-hour limit is at 92%. Personal has 78% left.</p>
+        </div>
+        <div class="notice">
+          <Image src={icon} alt="" width={38} height={38} densities={[1, 2, 3]} />
+          <p><strong>Work has room again</strong><br />5-hour limit is at 0% again.</p>
+        </div>
+        <div class="strip" aria-hidden="true">
+          <span class="status">
+            <svg viewBox="-10 -10 20 20">
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+                <rect x="-1.5" y="-9" width="3" height="6" rx="1.5" fill={a === 0 ? '#ff453a' : '#fff'} transform={`rotate(${a})`} />
+              ))}
+            </svg>
+            <span class="percent"><i>100%</i><i>61%</i></span>
+          </span>
+          <span>Fri 08:00</span>
+        </div>
+        <p class="beside">The percentages can also sit beside the menu bar icon, so you see them without opening anything.</p>
+      </li>
+      <li class="undo">
+        <h3>Every change can be undone</h3>
+        <p>What Claudock replaces is backed up first, and what it removes goes to the Trash.</p>
+        <Image src={tileActivity} alt="The activity log, with an Undo button beside each change." widths={[560, 1180]} sizes="(max-width: 720px) 90vw, 560px" />
+      </li>
+      <li class="backups">
+        <h3>Backups you can restore</h3>
+        <p>Conversation lists, skills, instructions and settings. On demand, or once a day.</p>
+        <Image src={tileBackups} alt="Three backups, each with a Restore button." widths={[560, 1180]} sizes="(max-width: 720px) 90vw, 560px" />
+      </li>
+    </ul>
+    <p class="also">
+      Also in the app: the plugins, skills and servers you never use, agents, instructions, projects, usage charts, a
+      health page and a command line tool.
+    </p>
+  </section>
+
+  <section class="feature wrap" id="privacy">
+    <div class="head">
+      <h2>Nothing leaves your Mac.</h2>
+      <p>
+        Claudock signs in to nothing and sends nothing anywhere. It goes on the network only to look for a newer version on
+        GitHub, and only if you ask it to.
+      </p>
+    </div>
+    <div class="changes">
+      <div>
+        <h3>It works on the files Claude keeps, so here is what it changes</h3>
+        <p>It will not write into an account that is open.</p>
+        <p><a href={links.repo}>Read the source</a></p>
+      </div>
+      <ul>
+        <li><strong>Account data folders</strong><span>Under <code>~/Library/Application Support</code>, and <code>~/.claude</code> with one like it per extra account.</span></li>
+        <li><strong>A small app per extra account</strong><span>In <code>~/Applications</code>, so it has its own icon and name.</span></li>
+        <li><strong>Your shell file</strong><span>Only the block of account commands in <code>~/.zshrc</code>, and only when you ask.</span></li>
+        <li><strong>Claude Code settings</strong><span>Only when you switch a skill or plugin, or change how long conversations are kept.</span></li>
+        <li><strong>Its own folder</strong><span>The account list, settings, backups and a cache you can delete at any time.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="feature wrap get">
+    <Image src={icon} alt="" width={112} height={112} densities={[1, 2]} />
+    <h2>Get Claudock.</h2>
+    <p>Free. Signed with a Developer ID and notarized by Apple. Needs macOS {site.minimumMacOS} and the Claude desktop app.</p>
+    <p><a class="button" href={links.download}>Download for Mac</a></p>
+    <div class="brewbox"><Brew /></div>
+  </section>
+
+  <section class="feature wrap faq" id="faq">
+    <h2>Questions</h2>
+    <div>
+      {faq.map((f) => (
+        <details>
+          <summary>{f.q}</summary>
+          <p>{f.a}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+</Base>
+
+<style>
+  .hero h1 {
+    font-size: clamp(33px, 5.5vw, 66px);
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 32px 64px;
+    align-items: end;
+    padding: 148px 0 48px;
+  }
+  .pitch {
+    display: grid;
+    gap: 18px;
+  }
+  .pitch > p:first-child {
+    font-size: 20px;
+    color: var(--ink-2);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 20px;
+  }
+  .how {
+    font-weight: 600;
+  }
+  .needs {
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+
+  .menubar {
+    display: flex;
+    align-items: center;
+    gap: 1.6cqw;
+    height: 2.6cqw;
+    padding: 0 1.6cqw;
+    background: rgba(12, 10, 18, 0.55);
+    color: #fff;
+    font: 500 1.05cqw/1 -apple-system, BlinkMacSystemFont, var(--font);
+    white-space: nowrap;
+  }
+  .menubar .status {
+    display: flex;
+    align-items: center;
+    gap: 0.4cqw;
+    margin-left: auto;
+    height: 100%;
+    padding: 0 0.6cqw;
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 0.4cqw;
+  }
+  .menubar svg {
+    width: 1.5cqw;
+    height: 1.5cqw;
+  }
+  .menubar .percent {
+    font-size: 0.75cqw;
+  }
+  .percent {
+    display: grid;
+    line-height: 1.15;
+    text-align: right;
+  }
+  .percent i {
+    font-style: normal;
+  }
+  :global(.desktop .behind) {
+    position: absolute;
+    left: 4%;
+    top: 11%;
+    width: 74%;
+  }
+  .panel {
+    position: absolute;
+    right: 2.6%;
+    top: 3.2cqw;
+    width: 25.5%;
+    border-radius: 1.5cqw;
+    overflow: hidden;
+    background: #f1f1f3;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.2),
+      0 3cqw 5cqw -1cqw rgba(0, 0, 0, 0.55);
+  }
+  .panel :global(img) {
+    width: 100%;
+    height: auto;
+  }
+
+  .feature :global(.solo) {
+    position: absolute;
+    left: 7%;
+    top: 8%;
+    width: 86%;
+  }
+
+  .switcher {
+    display: grid;
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    gap: 24px;
+    align-items: center;
+  }
+  .list {
+    display: grid;
+    gap: 8px;
+  }
+  [role='tab'] {
+    display: grid;
+    gap: 4px;
+    padding: 16px 18px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    font: 400 15px/1.5 var(--font);
+    color: var(--ink-2);
+    text-align: left;
+    cursor: pointer;
+  }
+  [role='tab'] strong {
+    color: var(--ink);
+    font-size: 19px;
+    line-height: 1.3;
+  }
+  [role='tab']:hover {
+    background: #ebebef;
+  }
+  .ready [role='tab'][aria-selected='true'] {
+    background: var(--surface);
+    border-color: var(--line);
+    box-shadow: 0 12px 28px -20px rgba(20, 16, 40, 0.5);
+  }
+  [role='tabpanel'] {
+    position: absolute;
+    inset: 0;
+  }
+  .switcher :global(.sheet) {
+    position: absolute;
+    left: 17%;
+    top: 9%;
+    width: 66%;
+    height: auto;
+    border-radius: 1.6cqw;
+    box-shadow: 0 3cqw 5cqw -1.5cqw rgba(0, 0, 0, 0.5);
+  }
+  .switcher :global(.ready-sheet) {
+    left: 22%;
+    top: 5%;
+    width: 56%;
+  }
+  .switcher :global(.tall) {
+    position: absolute;
+    left: 33%;
+    top: 7%;
+    width: 34%;
+    height: auto;
+    border-radius: 1.8cqw;
+    background: #f4f4f5;
+    box-shadow: 0 3cqw 5cqw -1.5cqw rgba(0, 0, 0, 0.5);
+  }
+  /* Without the script the three pictures simply follow one another. */
+  .switcher:not(.ready) {
+    grid-template-columns: 1fr;
+  }
+  .switcher:not(.ready) :global(.shown) {
+    aspect-ratio: auto;
+    display: grid;
+    gap: 24px;
+    padding: 24px;
+  }
+  .switcher:not(.ready) [role='tabpanel'] {
+    position: relative;
+    aspect-ratio: 1200 / 720;
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tiles li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
+    padding: 24px 24px 0;
+    border-radius: 22px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .tiles p {
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+  .tiles :global(img) {
+    width: 100%;
+    height: auto;
+  }
+  .skills,
+  .mcp {
+    grid-column: span 2;
+    grid-row: span 2;
+    height: 500px;
+  }
+  .skills :global(img),
+  .mcp :global(img) {
+    margin-top: 14px;
+    border-radius: 14px 14px 0 0;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+  }
+  .alerts {
+    grid-column: span 2;
+    grid-row: span 2;
+    height: 500px;
+  }
+  .tiles .alerts {
+    padding-bottom: 24px;
+  }
+  .notice {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-top: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: #ededf1;
+  }
+  .notice :global(img) {
+    flex: none;
+    width: 38px;
+    height: 38px;
+  }
+  .notice p {
+    color: var(--ink);
+    font: 400 13px/1.45 -apple-system, BlinkMacSystemFont, var(--font);
+  }
+  .strip {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 16px;
+    margin-block: auto 14px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: var(--plum);
+    color: #fff;
+    font: 500 14px/1 -apple-system, BlinkMacSystemFont, var(--font);
+  }
+  .strip .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .strip svg {
+    width: 22px;
+    height: 22px;
+  }
+  .strip .percent {
+    font-size: 11px;
+  }
+  .undo,
+  .backups {
+    grid-column: span 3;
+    height: 340px;
+  }
+  .undo :global(img) {
+    margin-top: 14px;
+  }
+  .tiles .backups {
+    padding-bottom: 16px;
+  }
+  .backups :global(img) {
+    margin-top: auto;
+  }
+  .also {
+    margin-top: 24px;
+    color: var(--ink-2);
+  }
+
+  .changes {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 32px 64px;
+    padding: clamp(24px, 4vw, 48px);
+    border-radius: 26px;
+    background: var(--ink);
+    color: #fff;
+  }
+  .changes p {
+    margin-top: 12px;
+    color: #c9c7d1;
+  }
+  .changes ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .changes li {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 6px 20px;
+    padding: 16px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 16px;
+  }
+  .changes li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .changes li span {
+    color: #c9c7d1;
+  }
+  .changes code {
+    font: 0.86em var(--mono);
+    color: #fff;
+    overflow-wrap: anywhere;
+  }
+
+  .get {
+    display: grid;
+    justify-items: center;
+    gap: 18px;
+    text-align: center;
+  }
+  .get > p:first-of-type {
+    max-width: 44ch;
+    color: var(--ink-2);
+  }
+  .brewbox {
+    width: min(480px, 100%);
+  }
+
+  .faq {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 32px 64px;
+    align-items: start;
+  }
+  details {
+    border-top: 1px solid var(--line);
+  }
+  details:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  summary {
+    position: relative;
+    padding: 18px 40px 18px 0;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::after {
+    content: '+';
+    position: absolute;
+    right: 4px;
+    top: 14px;
+    font-size: 24px;
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+  details[open] summary::after {
+    content: '\2212';
+  }
+  details p {
+    padding-bottom: 20px;
+    color: var(--ink-2);
+  }
+
+  @media (max-width: 960px) {
+    .switcher {
+      grid-template-columns: 1fr;
+    }
+    .tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .skills,
+    .mcp {
+      grid-column: span 1;
+      grid-row: span 1;
+    }
+    .alerts,
+    .undo,
+    .backups {
+      grid-column: span 2;
+      grid-row: span 1;
+      height: auto;
+    }
+    .changes,
+    .faq {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 720px) {
+    .hero {
+      grid-template-columns: 1fr;
+      padding: 116px 0 32px;
+    }
+    /* A phone shows the menu bar panel alone: the window behind it would be unreadable. */
+    :global(.stage.desktop) {
+      aspect-ratio: 34 / 67;
+      max-height: 720px;
+    }
+    :global(.desktop .behind),
+    .menubar {
+      display: none;
+    }
+    .panel {
+      right: 8%;
+      top: 4%;
+      width: 84%;
+      border-radius: 16px;
+    }
+    /* Elsewhere the window is larger than the stage and cut at the right, without its sidebar. */
+    .feature :global(.stage) {
+      aspect-ratio: 1 / 1;
+    }
+    .feature :global(.solo) {
+      left: -40%;
+      top: 8%;
+      width: 250%;
+    }
+    .switcher :global(.sheet) {
+      left: 4%;
+      width: 92%;
+    }
+    .switcher :global(.ready-sheet) {
+      left: 8%;
+      width: 84%;
+    }
+    .switcher :global(.tall) {
+      left: 17%;
+      width: 66%;
+      border-radius: 14px;
+    }
+    .tiles {
+      grid-template-columns: 1fr;
+    }
+    .alerts,
+    .undo,
+    .backups {
+      grid-column: span 1;
+    }
+    .undo {
+      height: 340px;
+    }
+    .backups :global(img) {
+      margin-top: 16px;
+    }
+    .skills,
+    .mcp {
+      height: 440px;
+    }
+    .changes li {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

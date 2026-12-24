@@ -1,0 +1,180 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f4f6;
+  --surface: #ffffff;
+  --ink: #18171d;
+  --ink-2: #55535e;
+  --line: #e1e0e6;
+  --action: #b4471f;
+  --action-hover: #99390f;
+  --plum: #241f2e;
+  --cobalt: #2b4494;
+  --jade: #12564b;
+  --clay: #8c3a24;
+  --max: 1200px;
+  --gutter: clamp(20px, 4vw, 40px);
+  --font: 'Figtree Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 96px;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 17px/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(44px, 7vw, 84px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+h2 {
+  font-size: clamp(34px, 4.6vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+h3 {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 3px;
+}
+.wrap {
+  width: min(var(--max), 100% - var(--gutter) * 2);
+  margin-inline: auto;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: #fff;
+}
+.skip:focus {
+  left: 12px;
+  top: 12px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 26px;
+  border-radius: 13px;
+  background: var(--action);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+.button:hover {
+  background: var(--action-hover);
+}
+/* A section that says one thing: a big headline, a sentence beside it, the picture, then short notes. */
+.head {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 24px 64px;
+  align-items: end;
+  margin-bottom: 40px;
+}
+.head p {
+  color: var(--ink-2);
+  font-size: 19px;
+}
+.feature {
+  padding-top: clamp(96px, 12vw, 168px);
+}
+.notes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px 40px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.notes p {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 16px;
+}
+/* A page of running text. */
+.page {
+  width: min(720px, 100% - var(--gutter) * 2);
+  margin-inline: auto;
+  padding: 148px 0 40px;
+}
+.page h1 {
+  font-size: clamp(36px, 5vw, 56px);
+  margin-bottom: 20px;
+}
+.page h2 {
+  font-size: 26px;
+  margin: 48px 0 12px;
+  letter-spacing: -0.02em;
+}
+.page p,
+.page ul,
+.page ol {
+  margin: 0 0 16px;
+}
+.page li {
+  margin-bottom: 8px;
+}
+.page .lead {
+  color: var(--ink-2);
+  font-size: 20px;
+}
+.page code {
+  font: 0.88em var(--mono);
+  background: #e7e6ec;
+  border-radius: 6px;
+  padding: 2px 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .head,
+  .notes {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

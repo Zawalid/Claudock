@@ -1,0 +1,28 @@
+---
+import Base from '../layouts/Base.astro';
+import { links, releases } from '../data/site';
+
+const list = releases();
+const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+---
+<Base
+  title="Claudock changelog: what each version changed"
+  description="Every released version of Claudock, the Mac app for running several Claude accounts, and what changed in it."
+  path="/changelog/"
+>
+  <article class="page">
+    <h1>Changelog</h1>
+    <p class="lead">Downloads for each version are on <a href={links.releases}>GitHub</a>.</p>
+    {list.map((release) => (
+      <section>
+        <h2>{release.version}, {day(release.date)}</h2>
+        {release.groups.filter((group) => group.items.length).map((group) => (
+          <Fragment>
+            {group.heading && <h3>{group.heading}</h3>}
+            <ul>{group.items.map((item) => <li>{item}</li>)}</ul>
+          </Fragment>
+        ))}
+      </section>
+    ))}
+  </article>
+</Base>

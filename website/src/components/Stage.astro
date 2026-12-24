@@ -1,0 +1,80 @@
+---
+/** A piece of wallpaper with the real app on it. */
+interface Props {
+  tone: 'plum' | 'cobalt' | 'jade' | 'clay';
+  class?: string;
+}
+const { tone, class: extra = '' } = Astro.props;
+// Broad capsules on one diagonal, the rays of the icon laid out as a wallpaper: [x, y, width, height, colour].
+type Band = [number, number, number, number, string];
+const bands: Record<Props['tone'], Band[]> = {
+  plum: [
+    [-250, 120, 760, 190, '#c4572e'],
+    [-120, 340, 900, 190, '#d9673b'],
+    [120, 560, 820, 190, '#e0a515'],
+    [640, -90, 800, 190, '#342c42'],
+    [820, 130, 640, 190, '#43385a'],
+    [1010, 520, 420, 190, '#0f9684'],
+  ],
+  cobalt: [
+    [-260, 150, 820, 210, '#3656ad'],
+    [-60, 400, 900, 210, '#4166c4'],
+    [560, -110, 900, 210, '#233a7f'],
+    [850, 150, 700, 210, '#3656ad'],
+    [980, 500, 460, 210, '#d9673b'],
+  ],
+  jade: [
+    [-240, -40, 760, 210, '#176b5c'],
+    [-280, 230, 640, 210, '#0e483e'],
+    [-20, 500, 900, 210, '#1d7d6b'],
+    [700, -60, 820, 210, '#0e483e'],
+    [900, 250, 620, 210, '#176b5c'],
+    [1040, 540, 360, 210, '#e0a515'],
+  ],
+  clay: [
+    [-240, 120, 780, 210, '#a5472c'],
+    [-100, 420, 900, 210, '#b65433'],
+    [600, -80, 860, 210, '#73301e'],
+    [860, 200, 660, 210, '#a5472c'],
+    [1000, 520, 420, 210, '#e0a515'],
+  ],
+};
+---
+<div class:list={['stage', tone, extra]}>
+  <svg class="rays" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    {bands[tone].map(([x, y, width, height, fill]) => (
+      <rect x={x} y={y} width={width} height={height} rx={height / 2} fill={fill} transform={`rotate(-28 ${x + width / 2} ${y + height / 2})`} />
+    ))}
+  </svg>
+  <slot />
+</div>
+
+<style>
+  .stage {
+    position: relative;
+    container-type: inline-size;
+    aspect-ratio: 1200 / 720;
+    overflow: hidden;
+    border-radius: clamp(18px, 2.4vw, 30px);
+    isolation: isolate;
+  }
+  .plum {
+    background: var(--plum);
+  }
+  .cobalt {
+    background: var(--cobalt);
+  }
+  .jade {
+    background: var(--jade);
+  }
+  .clay {
+    background: var(--clay);
+  }
+  .rays {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+  }
+</style>

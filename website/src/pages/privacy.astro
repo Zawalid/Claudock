@@ -1,0 +1,48 @@
+---
+import Base from '../layouts/Base.astro';
+import { links } from '../data/site';
+---
+<Base
+  title="Claudock privacy: nothing leaves your Mac"
+  description="What the Claudock app reads and changes on your Mac, when it uses the network, and what this website collects."
+  path="/privacy/"
+>
+  <article class="page">
+    <h1>Privacy</h1>
+    <p class="lead">Claudock signs in to nothing and sends nothing anywhere.</p>
+
+    <h2>What the app reads</h2>
+    <p>
+      It reads what the Claude apps and Claude Code already saved on your Mac: your accounts' data folders, conversation
+      files, settings, skills and limit readings. From Claude Code it reads the email and plan name of each account, to
+      label it. It does not read your password or sign-in tokens.
+    </p>
+    <p>
+      To show lists quickly it keeps the first line, counts and token numbers of your conversations in its own folder,
+      readable only by you. You can delete that cache at any time.
+    </p>
+
+    <h2>What the app changes</h2>
+    <ul>
+      <li>The data folders of your accounts under <code>~/Library/Application Support</code>, and the Claude Code folders.</li>
+      <li>A small launcher app per extra account in <code>~/Applications</code>.</li>
+      <li>The block of account commands in <code>~/.zshrc</code>, only when you ask.</li>
+      <li>Claude Code's <code>settings.json</code>, only when you switch a skill or plugin or change how long conversations are kept.</li>
+      <li>Its own folder, <code>~/Library/Application Support/ClaudeAccounts</code>.</li>
+    </ul>
+    <p>It will not write into an account that is open, backs up what it replaces and moves what it removes to the Trash.</p>
+
+    <h2>The network</h2>
+    <p>
+      Claudock goes on the network only to look for a newer version on GitHub, and only when you press Check now or turn on
+      the daily check. Opening a conversation or checking an MCP server in Terminal runs Claude's own tools, which talk to
+      Anthropic as they always do.
+    </p>
+
+    <h2>This website</h2>
+    <p>No cookies, no analytics, no forms. Cloudflare serves it and keeps ordinary request logs.</p>
+
+    <h2>Questions</h2>
+    <p>Open an issue on <a href={links.issues}>GitHub</a>. The whole app is <a href={links.repo}>open source</a>.</p>
+  </article>
+</Base>

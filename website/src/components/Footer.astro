@@ -1,0 +1,60 @@
+---
+import { disclaimer, links, version } from '../data/site';
+---
+<footer class="wrap">
+  <div>
+    <p class="name">Claudock {version}</p>
+    <p>A free, open source Mac app by <a href={links.author}>Walid Zakan</a>.</p>
+    <p class="small">{disclaimer}</p>
+  </div>
+  <nav aria-label="Footer">
+    <a href="/install/">Install and update</a>
+    <a href="/changelog/">Changelog</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/guides/two-claude-accounts-on-one-mac/">Two accounts on one Mac</a>
+    <a href="/guides/keep-claude-code-conversations/">Keep old conversations</a>
+    <a href={links.repo}>Source on GitHub</a>
+    <a href={links.issues}>Report a problem</a>
+  </nav>
+</footer>
+
+<style>
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 32px 64px;
+    margin-top: 120px;
+    padding: 40px 0 56px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+  .name {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .small {
+    max-width: 44ch;
+    margin-top: 12px;
+    font-size: 13px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 8px 40px;
+    align-content: start;
+  }
+  nav a {
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  @media (max-width: 520px) {
+    nav {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

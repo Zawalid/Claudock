@@ -1,0 +1,33 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base
+  title="Keep Claude Code conversations past 30 days"
+  description="Claude Code deletes old Terminal conversations after 30 days by default. Here is the setting that keeps them longer."
+  path="/guides/keep-claude-code-conversations/"
+>
+  <article class="page">
+    <h1>Keep Claude Code conversations past 30 days</h1>
+    <p class="lead">By default, Claude Code deletes conversations started in Terminal once they are 30 days old.</p>
+
+    <h2>The setting</h2>
+    <p>
+      It is called <code>cleanupPeriodDays</code> and lives in <code>~/.claude/settings.json</code>. To keep a year, add it
+      to the file next to what is already there:
+    </p>
+    <p><code>"cleanupPeriodDays": 365</code></p>
+    <p>If you use another config folder for a second account, change the file in that folder too.</p>
+
+    <h2>Without editing files</h2>
+    <p>
+      In <a href="/">Claudock</a>, the Backups page has the choice for every account at once, with Undo. It can also copy
+      the text of your conversations into a folder you choose as part of a backup. <a href="/install/">Install it</a>.
+    </p>
+
+    <h2>What this does not cover</h2>
+    <p>
+      Conversations from the Claude desktop app are kept whatever this setting says. Already deleted conversations do not
+      come back.
+    </p>
+  </article>
+</Base>
