@@ -9,6 +9,7 @@ import { links, site } from '../data/site';
 import icon from '../assets/icon.png';
 import limits from '../assets/shots/limits.png';
 import sessions from '../assets/shots/sessions.png';
+import sessionPanel from '../assets/shots/session-panel.png';
 import accounts from '../assets/shots/accounts.png';
 import addAccount from '../assets/shots/add-account.png';
 import signIn from '../assets/shots/sign-in.png';
@@ -82,6 +83,23 @@ const tabs = [
       <li><h3>Both limits, every account</h3><p>With the time each one comes back, and which account has the most left.</p></li>
       <li><h3>A notice before you run out</h3><p>Turn it on and macOS tells you at 90 percent, and again when a full account has room.</p></li>
       <li><h3>What used it</h3><p>An estimate of which conversations filled each window, from your own transcripts.</p></li>
+    </ul>
+  </section>
+
+  <section class="feature wrap" id="running">
+    <div class="head">
+      <h2>Know which session is waiting.</h2>
+      <p>Press ⌥⌘K in any app to see every Claude Code session that is running, in every account. The ones that need you come first.</p>
+    </div>
+    <Stage tone="plum">
+      <div class="jump">
+        <Image src={sessionPanel} alt="The session panel: one session asks a question, the others are listed under their projects with how far along they are, and the chosen one shows what was asked, its plan and how full its context is." widths={[640, 1080, 1720]} sizes="(max-width: 720px) 180vw, 864px" />
+      </div>
+    </Stage>
+    <ul class="notes">
+      <li><h3>By project or by status</h3><p>Each project keeps its sessions together, or press ⌘G to list them by what they need from you. It remembers.</p></li>
+      <li><h3>Where each one is</h3><p>A step count for its plan, what you last asked, what Claude said since and how full its context is.</p></li>
+      <li><h3>Jump straight there</h3><p>Return opens it in the Claude app or shows its terminal. Type to search older conversations too.</p></li>
     </ul>
   </section>
 
@@ -332,6 +350,23 @@ const tabs = [
     left: 7%;
     top: 8%;
     width: 86%;
+  }
+
+  /* The panel floats whole; its corners are the app's own, 26 points of its 860. */
+  .jump {
+    position: absolute;
+    left: 14%;
+    top: 8%;
+    width: 72%;
+    overflow: hidden;
+    border-radius: 2.18cqw;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.2),
+      0 3cqw 5cqw -1cqw rgba(0, 0, 0, 0.55);
+  }
+  .jump :global(img) {
+    width: 100%;
+    height: auto;
   }
 
   .switcher {
@@ -669,6 +704,13 @@ const tabs = [
       left: -40%;
       top: 8%;
       width: 250%;
+    }
+    /* The list alone: the right side would be too small to read. */
+    .jump {
+      left: 5%;
+      top: 6%;
+      width: 180%;
+      border-radius: 14px;
     }
     .switcher :global(.sheet) {
       left: 4%;
