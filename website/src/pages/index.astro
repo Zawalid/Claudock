@@ -33,17 +33,19 @@ const tabs = [
 ---
 <Base extraJsonLd={[faqLd]}>
   <section class="hero wrap">
-    <h1>Every Claude account, <br />side by side.</h1>
-    <div class="pitch">
-      <p>
+    <h1>Every Claude account, <br class="narrow" />side by side.</h1>
+    <div class="under">
+      <p class="what">
         Claudock gives each account its own app, shows how close each one is to its limits, and lets you pick a Claude Code
         conversation up in whichever account has room.
       </p>
-      <p class="actions">
-        <a class="button" href={links.download}>Download for Mac</a>
-        <a class="how" href="/install/">or use Homebrew</a>
-      </p>
-      <p class="needs">Free and open source. macOS {site.minimumMacOS} or later.</p>
+      <div>
+        <p class="actions">
+          <a class="button" href={links.download}>Download for Mac</a>
+          <a class="how" href="/install/">or use Homebrew</a>
+        </p>
+        <p class="needs">Free and open source. macOS {site.minimumMacOS} or later.</p>
+      </div>
     </div>
   </section>
 
@@ -229,21 +231,25 @@ const tabs = [
 </Base>
 
 <style>
-  .hero h1 {
-    font-size: clamp(33px, 5.5vw, 66px);
-  }
+  /* The headline takes the whole width, so neither side of the row under it can leave a hole above the other. */
   .hero {
-    display: grid;
-    grid-template-columns: 1.55fr 1fr;
-    gap: 32px 64px;
-    align-items: end;
-    padding: 148px 0 48px;
+    padding: 128px 0 40px;
   }
-  .pitch {
-    display: grid;
-    gap: 18px;
+  .hero h1 {
+    font-size: clamp(33px, 5.6vw, 78px);
   }
-  .pitch > p:first-child {
+  .narrow {
+    display: none;
+  }
+  .under {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 20px 64px;
+    align-items: start;
+    margin-top: 24px;
+  }
+  .what {
+    max-width: 56ch;
     font-size: 20px;
     color: var(--ink-2);
   }
@@ -257,6 +263,7 @@ const tabs = [
     font-weight: 600;
   }
   .needs {
+    margin-top: 10px;
     color: var(--ink-2);
     font-size: 15px;
   }
@@ -631,8 +638,13 @@ const tabs = [
   }
   @media (max-width: 720px) {
     .hero {
+      padding: 108px 0 32px;
+    }
+    .narrow {
+      display: inline;
+    }
+    .under {
       grid-template-columns: 1fr;
-      padding: 116px 0 32px;
     }
     /* A phone shows the menu bar panel alone: the window behind it would be unreadable. */
     :global(.stage.desktop) {
