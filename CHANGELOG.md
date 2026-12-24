@@ -7,6 +7,8 @@
   Search it (older conversations too), press Return to jump to a session, ⌘K for more. The menu bar shows how many
   are waiting and has a button for the panel. Settings changes the shortcut or turns it off; with it on, Claudock
   keeps running when its window is closed.
+- With limit alerts on, a notification when an account runs out. When another account has room, it has a button to
+  continue the conversation that was running there; clicking the notification opens the session panel on it.
 
 ## [0.3.0] - 2026-12-23
 

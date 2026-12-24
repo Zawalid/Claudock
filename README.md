@@ -47,6 +47,10 @@ It refuses to write into an account that is open, backs up what it replaces, and
 
 Claudock signs in to nothing and sends nothing anywhere. It reads what the Claude apps already saved on your Mac. The one time it goes on the network is to look for a newer version on GitHub, and only when you press Check now or turn on the daily check in Settings.
 
+## When an account runs out
+
+With limit alerts turned on in Settings, Claudock sends a notification when an account is nearly full, when it runs out and when it has room again. The one for running out names the conversation that was running there and, when another account has room, has a button that continues it in that account, in the Claude app or Terminal as your settings say (macOS shows the button when you point at the notification). Clicking the notification itself opens the session panel on the conversation. Nothing is continued unless you press the button, and a conversation that is working again is left alone.
+
 ## What used a limit
 
 The Limits page breaks each account's 5 hours or week down by conversation. When the account's percentage rises, the rise is split between the conversations that were writing at that time, by their token counts, so every share is an estimate: Anthropic does not publish how tokens count against a limit. A rise while no conversation on this Mac was writing is listed as not from Claude Code here (chat, another device, or a gap in the readings). With too few readings, you get shares of tokens instead, and the page says so. Accounts that share their conversations cannot be told apart in them, so one account's list can include work done on the other.

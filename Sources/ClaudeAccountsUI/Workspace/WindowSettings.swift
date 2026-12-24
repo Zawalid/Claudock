@@ -55,7 +55,7 @@ final class WindowSettings {
     /// Why the shortcut could not be set up.
     var shortcutProblem: String?
     @ObservationIgnored var shortcutChanged: ((PanelShortcut) -> Void)?
-    /// A notification when an account is nearly full and when it has room again. Off until the user allows it.
+    /// A notification when an account is nearly full, when it runs out and when it has room again. Off until the user allows it.
     var limitAlerts: Bool = LimitAlertPreference.isOn {
         didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
     }

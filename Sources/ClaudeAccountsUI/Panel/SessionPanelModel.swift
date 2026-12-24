@@ -73,6 +73,16 @@ final class SessionPanelModel {
         for project in earlier.map(\.project) where !projects.contains(project) { projects.append(project) }
     }
 
+    /// Chooses one conversation. One that has ended is only listed when searched for, so it is searched by its title.
+    func reveal(_ id: String) {
+        if panel.account != nil { choose(account: nil) }
+        if !panel.order.contains(where: { $0.id == id }) {
+            guard let title = session(id)?.title else { return }
+            query = title
+        }
+        if panel.order.contains(where: { $0.id == id }) { select(id) }
+    }
+
     func session(_ id: String) -> PanelSession? {
         app.live.sessions.first { $0.id == id } ?? earlier.first { $0.id == id }
     }

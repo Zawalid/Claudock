@@ -31,8 +31,13 @@ struct LimitAlertTracker {
     static let rearmBelow = 80
 
     private var seen: [String: [String: Seen]] = [:]
+    /// Accounts already said to be out, until they are seen with room again.
+    private var told: Set<String> = []
 
-    mutating func reset() { seen = [:] }
+    mutating func reset() {
+        seen = [:]
+        told = []
+    }
 
     mutating func alerts(for cards: [AppModel.PlanCard], now: Date) -> [LimitAlert] {
         var out: [LimitAlert] = []
@@ -71,6 +76,22 @@ struct LimitAlertTracker {
                 }
             }
             seen[id] = after
+            if card.room == 0 {
+                if before != nil, !told.contains(id) {
+                    let used = windows.filter { ($0.percent ?? 0) >= 100 }
+                        .map { "\($0.label) is used up\($0.note.isEmpty ? "" : ", \($0.note)")." }
+                    // A limit message that did not say which window has only the card's own sentence.
+                    let body = used.isEmpty ? card.alert?.replacingOccurrences(of: "Out of usage. ", with: "") ?? "" : used.joined(separator: " ")
+                    var alert = LimitAlert(
+                        id: "limit-out-\(id)-\(Int(now.timeIntervalSince1970))", title: "\(card.account.label) is out of usage", body: body
+                    )
+                    alert.ranOut = id
+                    out.append(alert)
+                }
+                told.insert(id)
+            } else if !after.values.contains(where: { $0.phase == .full }) {
+                told.remove(id)
+            }
             let others = cards.filter { $0.id != id }.compactMap { other in other.room.map { (other.account.label, $0) } }
                 .filter { $0.1 >= 20 }.max { $0.1 < $1.1 }
             if !near.isEmpty {

@@ -75,6 +75,41 @@ import ClaudeAccountsCore
         #expect(tracker.alerts(for: [card("alpha", five: 40, week: 5)], now: now.addingTimeInterval(90_000)).count == 1)
     }
 
+    @Test func anAccountThatRunsOutIsSaidOnceUntilItHasHadRoomAgain() throws {
+        var tracker = LimitAlertTracker()
+        _ = tracker.alerts(for: [card("alpha", five: 95, week: 30)], now: now)
+        let alerts = tracker.alerts(for: [card("alpha", five: 100, week: 30)], now: now)
+        let alert = try #require(alerts.first)
+        #expect(alerts.count == 1)
+        #expect(alert.title == "Alpha is out of usage")
+        #expect(alert.body == "5 hours is used up.")
+        #expect(alert.ranOut == "alpha")
+        // Still out, and the week filling up as well, are not news.
+        #expect(tracker.alerts(for: [card("alpha", five: 100, week: 30)], now: now).isEmpty)
+        #expect(tracker.alerts(for: [card("alpha", five: 100, week: 100)], now: now).isEmpty)
+        // Losing the numbers for a while is not having room.
+        #expect(tracker.alerts(for: [card("alpha", five: nil, week: nil)], now: now).isEmpty)
+        #expect(tracker.alerts(for: [card("alpha", five: 100, week: 100)], now: now).isEmpty)
+        #expect(tracker.alerts(for: [card("alpha", five: 3, week: 30)], now: now).map(\.title) == ["Alpha has room again"])
+        let again = tracker.alerts(for: [card("alpha", five: 100, week: 30)], now: now.addingTimeInterval(7_200))
+        #expect(again.map(\.title) == ["Alpha is out of usage"])
+        #expect(again.first?.id != alert.id)
+    }
+
+    @Test func anAccountAlreadyOutAtTheFirstLookIsNotAnnounced() {
+        var tracker = LimitAlertTracker()
+        #expect(tracker.alerts(for: [card("alpha", five: 100, week: 30)], now: now).isEmpty)
+        #expect(tracker.alerts(for: [card("alpha", five: 100, week: 30)], now: now).isEmpty)
+    }
+
+    @Test func theOutOfUsageAlertSaysWhenItComesBack() throws {
+        var tracker = LimitAlertTracker()
+        var full = card("alpha", five: 100, week: 30)
+        full.meters[0].note = "back in 2 h 10 min"
+        _ = tracker.alerts(for: [card("alpha", five: 40, week: 30)], now: now)
+        #expect(tracker.alerts(for: [full], now: now).map(\.body) == ["5 hours is used up, back in 2 h 10 min."])
+    }
+
     @Test func turningNotificationsOnAsksMacOSAndStaysOffWhenItSaysNo() async throws {
         let before = UserDefaults.standard.object(forKey: LimitAlertPreference.key)
         defer {

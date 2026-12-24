@@ -79,9 +79,13 @@ struct PanelSession: Identifiable, Equatable, Sendable {
         }
         let project = PanelText.project(record.cwd)
         let asked = transcript.prompt.split(whereSeparator: \.isNewline).first.map { String($0.prefix(70)) }
+        let desktop = if case .desktop = running.host { true } else { false }
         var session = PanelSession(
             id: record.sessionId,
-            title: [title, transcript.title, asked].compactMap { $0 }.first { !$0.isEmpty } ?? (record.cwd as NSString).lastPathComponent,
+            // A terminal session's own title (the one /rename sets) is what its window shows; the list only has the
+            // first thing asked. In the desktop app the list has the title the app shows.
+            title: (desktop ? [title, transcript.title, asked] : [transcript.title, title, asked])
+                .compactMap { $0 }.first { !$0.isEmpty } ?? (record.cwd as NSString).lastPathComponent,
             project: project, folder: record.cwd, branch: transcript.branch, accountId: running.accountId, state: state,
             since: record.since, steps: transcript.steps, said: transcript.said, host: running.host,
             terminalProgram: running.terminalProgram

@@ -244,7 +244,7 @@ private struct AppearanceForm: View {
             }
         }
         Group("Notifications") {
-            SettingRow("Limit alerts", "A notification when an account is nearly full, and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.", divider: false) {
+            SettingRow("Limit alerts", "A notification when an account is nearly full, when it runs out (with a button to continue in another account) and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.", divider: false) {
                 Toggle("Limit alerts", isOn: Binding(
                     get: { settings.limitAlerts },
                     set: { on in Task { await model.setLimitAlerts(on) } }

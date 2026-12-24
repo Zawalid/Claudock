@@ -256,7 +256,7 @@ extension AppModel {
         // A new id each time: one that repeats replaces the last without showing again.
         await dependencies.notifier.post(LimitAlert(
             id: "test-\(UUID().uuidString)", title: "Notifications work",
-            body: "\(Brand.productName) tells you here when an account is nearly full."
+            body: "\(Brand.productName) tells you here when an account is nearly full or runs out."
         ))
         notify("Sent. If nothing appeared, look at Focus and at System Settings, under Notifications.")
     }
@@ -284,7 +284,7 @@ extension AppModel {
         }
         guard workspace.watch.measured else { return }
         for alert in limitAlertTracker.alerts(for: planCards, now: now()) {
-            await dependencies.notifier.post(alert)
+            await dependencies.notifier.post(await addingContinue(to: alert))
         }
     }
 }

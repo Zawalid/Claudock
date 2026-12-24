@@ -13,6 +13,8 @@ struct ClaudeAccountsApp: App {
         let model = AppModel(dependencies: .live(updates: AppUpdater.shared.updates))
         _model = State(initialValue: model)
         model.whenPresenceChanges { DockIcon.update() }
+        // Now, not later: the click on a notification that started the app arrives as it finishes launching.
+        model.listenForNotifications()
         Task { model.startSessionPanel() }
         // With no window nothing else would start the reading and the watch.
         if quiet { Task { await model.startWithoutWindow() } }

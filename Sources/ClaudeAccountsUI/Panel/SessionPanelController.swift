@@ -25,7 +25,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         state = SessionPanelModel(app: app)
         super.init()
         state.dismiss = { [weak self] in self?.close() }
-        state.acted = { [weak self] in self?.speak() }
+        state.acted = { [weak self] in self?.speak(since: self?.app.toast) }
     }
 
     /// Puts the shortcut in place and starts counting the sessions that wait, for the menu bar.
@@ -57,6 +57,12 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
 
     func toggle() {
         if isOpen { close() } else { show() }
+    }
+
+    /// Opens the panel with one conversation chosen.
+    func show(on conversation: String) {
+        show()
+        state.reveal(conversation)
     }
 
     func show() {
@@ -212,8 +218,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
     }
 
     /// The window may be closed or behind Claude, so what an action has to say is shown on its own for a moment.
-    private func speak() {
-        let before = app.toast
+    func speak(since before: String?) {
         Task { [weak self] in
             var shown = before
             for _ in 0..<40 {

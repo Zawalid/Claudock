@@ -52,7 +52,7 @@ extension AppModel {
     private var panelMainId: String { (accounts.first(where: \.isDefault) ?? accounts.first)?.id ?? "" }
 
     /// The account a conversation could go on in: the one with the most left that can take it.
-    func panelContinueTarget(_ work: WorkSession, from: String?) -> (id: String, bringsIn: Bool)? {
+    func continueTarget(_ work: WorkSession, from: String?) -> (id: String, bringsIn: Bool)? {
         let others = planCards
             .filter { $0.id != from && $0.room != 0 && !command(for: $0.id).isEmpty }
             .sorted { ($0.room ?? -1) > ($1.room ?? -1) }
@@ -110,7 +110,7 @@ extension AppModel {
         items.append(PanelActionItem(action: .transcript, label: "Read the transcript", symbol: "doc.text", keys: ["⌘", "Y"]))
 
         if accounts.count > 1 {
-            let target = panelContinueTarget(work, from: session.accountId)
+            let target = continueTarget(work, from: session.accountId)
             items.append(PanelActionItem(
                 action: .continueElsewhere,
                 label: target.map { "Continue in \(accountLabel($0.id))" } ?? "Continue elsewhere",
@@ -169,7 +169,7 @@ extension AppModel {
             if workspace.sessions.session(id: work.id) != nil { openSession(work.id) } else { selection = .sessions }
             presentTranscript(work)
         case .continueElsewhere:
-            guard let target = panelContinueTarget(work, from: session.accountId) else { return }
+            guard let target = continueTarget(work, from: session.accountId) else { return }
             if target.bringsIn {
                 bringInAndResume(work, in: target.id)
             } else {
