@@ -23,6 +23,8 @@ final class WindowSettings {
         var menuBar: MenuBarLook?
         /// Absent means the number is shown.
         var hideWaiting: Bool?
+        /// Absent means the session panel lists by project.
+        var panelByStatus: Bool?
     }
 
     var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
@@ -62,6 +64,8 @@ final class WindowSettings {
     }
     /// The number of sessions waiting for you, beside the menu bar icon.
     var showsWaiting = true { didSet { save() } }
+    /// The session panel lists sessions under their projects, not by what they need.
+    var panelByProject = true { didSet { save() } }
     /// Why the shortcut could not be set up.
     var shortcutProblem: String?
     @ObservationIgnored var shortcutChanged: ((PanelShortcut) -> Void)?
@@ -95,7 +99,7 @@ final class WindowSettings {
         Saved(
             openAt: openAt, defaultAccount: defaultAccount, readOnly: readOnly, sessionsIn: sessionsIn == .app ? nil : sessionsIn.rawValue,
             menuBarNumbers: menuBarNumbers.isEmpty ? nil : menuBarNumbers, menuBar: menuBar == MenuBarLook() ? nil : menuBar,
-            hideWaiting: showsWaiting ? nil : true
+            hideWaiting: showsWaiting ? nil : true, panelByStatus: panelByProject ? nil : true
         )
     }
 
@@ -120,6 +124,7 @@ final class WindowSettings {
         menuBarNumbers = saved.menuBarNumbers ?? ""
         menuBar = saved.menuBar ?? MenuBarLook()
         showsWaiting = saved.hideWaiting != true
+        panelByProject = saved.panelByStatus != true
         isLoading = false
         changed?()
     }
@@ -156,5 +161,6 @@ final class WindowSettings {
         menuBar = MenuBarLook()
         panelShortcut = .standard
         showsWaiting = true
+        panelByProject = true
     }
 }

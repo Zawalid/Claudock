@@ -79,7 +79,7 @@ private func make(_ running: RunningSession, _ lines: [[String: Any]] = [], titl
         ]], id: "p")
         let done: [String: Any] = ["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": "p", "content": "ok"]]]]
         let edit = make(running(), [plan, done, call("Edit", ["file_path": "/a/pricing.astro"])])
-        #expect(edit.line == "Editing pricing.astro, step 2 of 3")
+        #expect(edit.line == "Editing pricing.astro")
         #expect(make(running()).line == "Thinking")
         #expect(make(running(), [call("Bash", ["command": "pnpm test", "description": "Run the tests"])]).line == "Run the tests")
     }
@@ -129,5 +129,43 @@ private func make(_ running: RunningSession, _ lines: [[String: Any]] = [], titl
     @Test func markdownBecomesOnePlainLine() {
         #expect(PanelText.plain("\n\n- **All** `tests` pass, see [the log](http://x).\nMore.") == "All tests pass, see the log.")
         #expect(PanelText.plain("> quoted") == "quoted")
+    }
+
+    @Test func theStepIsShownApartAndOnlyWhileRunning() {
+        let plan = call("TodoWrite", ["todos": [
+            ["content": "One", "status": "completed"], ["content": "Two", "status": "in_progress"], ["content": "Three", "status": "pending"],
+        ]], id: "p")
+        let working = make(running(), [plan])
+        #expect(working.progress == "2/3")
+        #expect(working.ring == 2.0 / 3.0)
+        #expect(make(running(status: "idle"), [plan]).progress == nil)
+        #expect(make(running(), []).progress == nil && make(running(), []).ring == nil)
+    }
+
+    @Test func aRingNeverLooksFinishedWhileStillWorking() {
+        let plan = call("TodoWrite", ["todos": [["content": "Only", "status": "in_progress"]]], id: "p")
+        #expect(make(running(), [plan]).ring == 0.92)
+    }
+
+    @Test func whatWasAskedSaidAndUsedIsCarried() {
+        let session = make(running(), [
+            ["type": "user", "message": ["role": "user", "content": "Add a cinema"]],
+            ["type": "assistant", "message": [
+                "id": "a", "model": "claude-opus-5-6", "usage": ["input_tokens": 1, "cache_read_input_tokens": 619_999],
+                "content": [["type": "text", "text": "## Looking\n\nat **photos** first."]],
+            ]],
+        ])
+        #expect(session.asked == "Add a cinema")
+        #expect(session.reply == "## Looking\n\nat **photos** first.")
+        #expect(PanelText.excerpt(session.reply) == "Looking\nat **photos** first.")
+        #expect(session.context == PanelContext(tokens: 620_000, window: 1_000_000))
+        #expect(session.context?.words == "62% full")
+        #expect(make(running()).context == nil)
+    }
+
+    @Test func aContextOfUnknownSizeIsCountedInTokens() {
+        #expect(PanelContext(tokens: 124_400, window: nil).words == "124k tokens")
+        #expect(PanelContext(tokens: 300, window: nil).words == "1k tokens")
+        #expect(PanelContext(tokens: 4_000, window: 1_000_000).words == "1% full")
     }
 }

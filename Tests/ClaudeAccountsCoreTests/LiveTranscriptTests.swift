@@ -28,7 +28,66 @@ private func read(_ lines: [Data]) -> LiveTranscript {
     return transcript
 }
 
+private func yours(_ blocks: [String], _ more: [String: Any] = [:]) -> Data {
+    var object: [String: Any] = ["type": "user", "message": ["role": "user", "content": blocks.map { ["type": "text", "text": $0] }]]
+    object.merge(more) { $1 }
+    return line(object)
+}
+
+private func answer(_ tokens: (Int, Int, Int), model: String = "claude-opus-5-6", message: String = "m1") -> Data {
+    let usage = ["input_tokens": tokens.0, "cache_creation_input_tokens": tokens.1, "cache_read_input_tokens": tokens.2, "output_tokens": 900]
+    return line(["type": "assistant", "message": ["id": message, "model": model, "usage": usage, "content": []]])
+}
+
 @Suite struct LiveTranscriptTests {
+    @Test func theLastThingAskedAndWhatWasSaidSinceAreKept() {
+        var transcript = read([you("Fix the cart total"), says("Fixed."), you("Now the tax", )])
+        #expect(transcript.prompt == "Fix the cart total" && transcript.asked == "Now the tax")
+        // The last answer is kept, but it is not an answer to this.
+        #expect(transcript.said == "Fixed." && transcript.reply.isEmpty)
+        transcript.take(says("Looking at the tax.", message: "m2"))
+        #expect(transcript.reply == "Looking at the tax.")
+    }
+
+    @Test func whatTheAppsPutAroundAPromptIsNotWhatWasAsked() {
+        var transcript = read([yours(["<system-reminder>\nA note.\n</system-reminder>", "Build it", "[Image: source: /x.png]"])])
+        #expect(transcript.asked == "Build it")
+        transcript.take(yours(["<system-reminder>x</system-reminder>\n\nShip it"]))
+        #expect(transcript.asked == "Ship it")
+        transcript.take(yours(["<task-notification>done</task-notification>"]))
+        transcript.take(yours(["[Request interrupted by user]"]))
+        transcript.take(yours(["This session is being continued from a previous conversation."], ["isCompactSummary": true]))
+        transcript.take(yours(["Loaded skill text"], ["isMeta": true]))
+        #expect(transcript.asked == "Ship it")
+    }
+
+    @Test func theSizeOfTheContextIsTheLastThingSent() {
+        var transcript = read([answer((10, 2_000, 50_000))])
+        #expect(transcript.contextTokens == 52_010 && transcript.model == "claude-opus-5-6")
+        transcript.take(answer((5, 100, 60_000), message: "m2"))
+        #expect(transcript.contextTokens == 60_105)
+        // Notes the app writes itself carry no tokens.
+        transcript.take(answer((0, 0, 0), model: "<synthetic>", message: "m3"))
+        #expect(transcript.contextTokens == 60_105 && transcript.model == "claude-opus-5-6")
+        // After compacting, the old figure is not true any more.
+        transcript.take(line(["type": "system", "subtype": "compact_boundary"]))
+        #expect(transcript.contextTokens == 0)
+    }
+
+    @Test func theWindowIsGivenOnlyWhereItIsCertain() {
+        for model in [
+            "claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-4-7", "claude-opus-4-8",
+            "claude-sonnet-5", "us.anthropic.claude-opus-4-7-v1:0", "claude-fable-5",
+        ] {
+            #expect(contextWindow(model: model, used: 1_000) == 1_000_000, "\(model)")
+        }
+        for model in ["claude-opus-4-6", "claude-sonnet-4-6", "claude-sonnet-4-20250514", "claude-haiku-4-5-20251001", "claude-3-5-sonnet", "glm-4", ""] {
+            #expect(contextWindow(model: model, used: 1_000) == nil, "\(model)")
+        }
+        // More than 200,000 in use can only be the larger window.
+        #expect(contextWindow(model: "claude-opus-4-6", used: 200_001) == 1_000_000)
+    }
+
     @Test func keepsWhatWasSaidAndAsked() {
         let transcript = read([you("Fix the cart total"), says("Looking now.")])
         #expect(transcript.prompt == "Fix the cart total")

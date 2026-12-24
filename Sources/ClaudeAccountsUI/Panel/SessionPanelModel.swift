@@ -26,7 +26,9 @@ final class SessionPanelModel {
     /// Changes each time the panel opens, so the search field takes the keyboard again.
     private(set) var openings = 0
     /// The ends of older conversations that have been looked at.
-    private(set) var looked: [String: String] = [:]
+    private(set) var looked: [String: LiveTranscript] = [:]
+    /// The conversations that hold the words typed.
+    private var inside: Set<String> = []
     /// Project names in the order their colours are handed out.
     private(set) var projects: [String] = []
     private var earlier: [PanelSession] = []
@@ -46,6 +48,8 @@ final class SessionPanelModel {
     func opened() {
         searchTask?.cancel()
         panel = SessionPanel()
+        panel.grouping = app.workspace.settings.panelByProject ? .project : .status
+        inside = []
         menu = nil
         menuQuery = ""
         message = nil
@@ -53,7 +57,17 @@ final class SessionPanelModel {
         openings += 1
         looked = [:]
         arrange()
-        projects = Array(Set((app.live.sessions + earlier).map(\.project))).sorted()
+        nameProjects()
+    }
+
+    private func nameProjects() {
+        projects = Self.colourOrder(running: app.live.sessions.map(\.project), others: earlier.map(\.project))
+    }
+
+    /// Running projects first: colours are handed out in this order, and there are only so many that differ.
+    nonisolated static func colourOrder(running: [String], others: [String]) -> [String] {
+        let first = Set(running)
+        return first.sorted() + Set(others).subtracting(first).sorted()
     }
 
     /// A newer reading of what runs. Rows keep their places.
@@ -61,7 +75,10 @@ final class SessionPanelModel {
         let count = panel.order.count
         panel.follow(app.live.sessions)
         // Sessions that were not known when the panel opened still get a place.
-        if count == 0, !panel.order.isEmpty { arrange() }
+        if count == 0, !panel.order.isEmpty {
+            arrange()
+            nameProjects()
+        }
         for project in app.live.sessions.map(\.project) where !projects.contains(project) { projects.append(project) }
     }
 
@@ -96,9 +113,19 @@ final class SessionPanelModel {
         return listed.flatMap { search.hits[$0.id]?.shown.first }
     }
 
-    private func arrange(found: Set<String> = []) {
+    private func arrange() {
         earlier = app.panelEarlier(running: Set(app.live.sessions.map(\.id)))
-        panel.arrange(app.live.sessions, earlier: earlier, found: found)
+        panel.arrange(app.live.sessions, earlier: earlier, found: inside)
+    }
+
+    /// Lists the sessions by what they need or by their project, and remembers which.
+    func group(by grouping: PanelGrouping) {
+        menu = nil
+        message = nil
+        app.workspace.settings.panelByProject = grouping == .project
+        panel.grouping = grouping
+        arrange()
+        selectionChanged()
     }
 
     private func type(_ text: String) {
@@ -107,6 +134,7 @@ final class SessionPanelModel {
         message = nil
         panel.query = text
         panel.selected = nil
+        inside = []
         arrange()
         selectionChanged()
         searchTask?.cancel()
@@ -124,7 +152,8 @@ final class SessionPanelModel {
         let ids = search.found(for: text)
         let cli = Set(app.workspace.sessions.sessions.filter { ids.contains($0.id) }.map(\.cliId))
         guard !cli.isEmpty else { return }
-        arrange(found: cli)
+        inside = cli
+        arrange()
         selectionChanged()
     }
 
@@ -136,11 +165,10 @@ final class SessionPanelModel {
 
     private func selectionChanged() {
         guard let session = selected, session.host == nil, looked[session.id] == nil else { return }
-        looked[session.id] = ""
+        looked[session.id] = LiveTranscript()
         Task { [weak self] in
             guard let self else { return }
-            let said = await app.live.transcript(of: session.id).said
-            looked[session.id] = said
+            looked[session.id] = await app.live.transcript(of: session.id)
         }
     }
 
@@ -220,6 +248,7 @@ final class SessionPanelModel {
             } else {
                 dismiss()
             }
+        case .group: group(by: panel.grouping == .project ? .status : .project)
         case .actions: toggle(.actions)
         case .accounts: toggle(.accounts)
         case .transcript: run(.transcript)

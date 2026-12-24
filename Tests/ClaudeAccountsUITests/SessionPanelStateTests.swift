@@ -92,7 +92,66 @@ private let live = [
         #expect(panel.selected == nil)
     }
 
+    private var spread: [PanelSession] {
+        func at(_ id: String, _ project: String, _ state: PanelState, ago: TimeInterval) -> PanelSession {
+            var made = session(id, state, ago: ago)
+            made.project = project
+            return made
+        }
+        return [
+            at("web-old", "web", .working, ago: 600), at("api-done", "Api", .finished, ago: 50), at("ask", "web", .question, ago: 100),
+            at("api-work", "Api", .working, ago: 500), at("web-new", "web", .working, ago: 30), at("docs", "docs", .idle, ago: 9000),
+        ]
+    }
+
+    @Test func byProjectWhatNeedsYouStaysOnTopAndProjectsGoByName() {
+        var panel = SessionPanel()
+        panel.grouping = .project
+        panel.arrange(spread)
+        #expect(panel.order.map(\.id) == ["ask", "api-work", "api-done", "docs", "web-new", "web-old"])
+        #expect(panel.order.map(\.heading) == [
+            .state(.needsYou), .project("Api"), .project("Api"), .project("docs"), .project("web"), .project("web"),
+        ])
+        #expect(panel.order.map(\.heading.title) == ["Needs you", "Api", "Api", "docs", "web", "web"])
+        #expect(panel.row(2) == "api-work")
+        // Old conversations found by typing keep to themselves at the end.
+        panel.query = "o"
+        var closed = session("old", .closed)
+        closed.project = "Api"
+        closed.title = "Old one"
+        panel.arrange(spread, earlier: [closed])
+        #expect(panel.order.last?.heading == .state(.earlier))
+    }
+
+    @Test func byProjectRowsStayPutAndNewOnesJoinTheirProject() {
+        var panel = SessionPanel()
+        panel.grouping = .project
+        panel.arrange(spread)
+        var changed = spread
+        changed[0].state = .permission
+        var fresh = session("api-fresh", .working)
+        fresh.project = "Api"
+        var other = session("cli", .working)
+        other.project = "cli"
+        var asks = session("late-ask", .question)
+        asks.project = "zed"
+        changed += [other, fresh, asks]
+        panel.follow(changed)
+        #expect(panel.order.map(\.id) == ["ask", "late-ask", "api-work", "api-done", "api-fresh", "cli", "docs", "web-new", "web-old"])
+        #expect(panel.order.last?.heading == .project("web"))
+    }
+
+    @Test func runningProjectsNeverShareAColourHoweverManyOldOnesThereAre() {
+        let old = (1...20).map { "old-\($0)" }
+        let names = SessionPanelModel.colourOrder(running: ["portfolio", "Me", "Me", "api"], others: old + ["Me"])
+        #expect(Array(names.prefix(3)) == ["Me", "api", "portfolio"])
+        #expect(names.count == 23 && Set(names).count == 23)
+        let colours = MenuBarHue.indices(names)
+        #expect(Set(["Me", "api", "portfolio"].compactMap { colours[$0] }).count == 3)
+    }
+
     @Test func keys() {
+        #expect(PanelKey.from(keyCode: 5, characters: "g", command: true, shift: false) == .group)
         #expect(PanelKey.from(keyCode: 126, characters: nil, command: false, shift: false) == .up)
         #expect(PanelKey.from(keyCode: 125, characters: nil, command: false, shift: false) == .down)
         #expect(PanelKey.from(keyCode: 36, characters: "\r", command: false, shift: false) == .run)

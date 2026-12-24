@@ -13,6 +13,9 @@
   are waiting and has a button for the panel. Settings has a recorder for any keys you like (under Keyboard) and a
   switch for the waiting count (under Appearance); with a shortcut set, Claudock keeps running when its window is
   closed.
+- The session panel lists sessions under their projects, with what needs you on top; ⌘G switches to by status. Each
+  has a ring for how far its plan is, and the chosen one shows what you last asked, what Claude said since and how
+  full its context is.
 - With limit alerts on, a notification when an account runs out. When another account has room, it has a button to
   continue the conversation that was running there; clicking the notification opens the session panel on it.
 

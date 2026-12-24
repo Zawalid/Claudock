@@ -1,13 +1,46 @@
 import Foundation
 
+enum PanelGrouping: Sendable { case status, project }
+
+/// What a run of rows is listed under.
+enum PanelHeading: Hashable, Sendable {
+    case state(PanelGroup)
+    case project(String)
+
+    var title: String {
+        switch self {
+        case .state(let group): return group.title
+        case .project(let name): return name
+        }
+    }
+
+    /// What needs you first, then the projects by name, and old conversations last.
+    func comes(before other: PanelHeading) -> Bool {
+        if case .project(let name) = self, case .project(let next) = other {
+            let order = name.localizedStandardCompare(next)
+            return order == .orderedSame ? name < next : order == .orderedAscending
+        }
+        return rank < other.rank
+    }
+
+    private var rank: Int {
+        switch self {
+        case .state(let group): return group.rawValue * 10
+        case .project: return 5
+        }
+    }
+}
+
 /// The order of the panel's rows and which one is chosen. Rows are placed when the panel opens, or the search or
 /// account changes, and then stay where they are: a list that moves under your finger opens the wrong session.
 struct SessionPanel: Equatable {
     struct Entry: Equatable {
         var id: String
         var group: PanelGroup
+        var heading: PanelHeading
     }
 
+    var grouping = PanelGrouping.status
     var query = ""
     /// An account id, or nil for all.
     var account: String?
@@ -28,13 +61,25 @@ struct SessionPanel: Equatable {
             }
         }
         list.sort { lhs, rhs in
+            let (first, second) = (heading(of: lhs), heading(of: rhs))
+            if first != second { return first.comes(before: second) }
             if lhs.state.group != rhs.state.group { return lhs.state.group.rawValue < rhs.state.group.rawValue }
             // What has waited longest for you first; elsewhere the newest first.
             if lhs.since != rhs.since { return lhs.state.needsYou ? lhs.since < rhs.since : lhs.since > rhs.since }
             return lhs.id < rhs.id
         }
-        order = list.map { Entry(id: $0.id, group: $0.state.group) }
+        order = list.map(entry)
         if !order.contains(where: { $0.id == selected }) { selected = order.first?.id }
+    }
+
+    private func heading(of session: PanelSession) -> PanelHeading {
+        let group = session.state.group
+        guard grouping == .project, group != .needsYou, group != .earlier else { return .state(group) }
+        return .project(session.project)
+    }
+
+    private func entry(_ session: PanelSession) -> Entry {
+        Entry(id: session.id, group: session.state.group, heading: heading(of: session))
     }
 
     /// Takes in a newer reading without moving anything: what is gone leaves, what is new joins the end of its group.
@@ -49,8 +94,9 @@ struct SessionPanel: Equatable {
         order.removeAll { !present.contains($0.id) }
         let known = Set(order.map(\.id))
         for session in shown where !known.contains(session.id) {
-            let at = order.lastIndex { $0.group.rawValue <= session.state.group.rawValue }.map { $0 + 1 } ?? 0
-            order.insert(Entry(id: session.id, group: session.state.group), at: at)
+            let new = entry(session)
+            let at = order.lastIndex { !new.heading.comes(before: $0.heading) }.map { $0 + 1 } ?? 0
+            order.insert(new, at: at)
         }
         if !order.contains(where: { $0.id == selected }) {
             selected = order.isEmpty ? nil : order[min(before ?? 0, order.count - 1)].id
@@ -73,7 +119,7 @@ struct SessionPanel: Equatable {
 
 /// What a key press means in the panel. Typing goes to the search field, so only these are taken.
 enum PanelKey: Equatable {
-    case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy
+    case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy, group
     case jump(Int)
 
     /// The keys 1 to 9 by their place, since what they type depends on the keyboard.
@@ -90,6 +136,7 @@ enum PanelKey: Equatable {
         guard command else { return nil }
         if let at = digits.firstIndex(of: keyCode) { return .jump(at + 1) }
         switch characters?.lowercased() {
+        case "g": return .group
         case "k": return .actions
         case "p": return .accounts
         case "y": return .transcript

@@ -34,6 +34,20 @@ enum PanelGroup: Int, CaseIterable, Sendable {
     }
 }
 
+/// How much a session's context holds.
+struct PanelContext: Equatable, Sendable {
+    var tokens: Int
+    /// Nil when it cannot be told.
+    var window: Int?
+
+    var share: Double? { window.map { min(1, Double(tokens) / Double($0)) } }
+
+    var words: String {
+        if let window { return "\(max(1, min(100, tokens * 100 / window)))% full" }
+        return "\(max(1, tokens / 1000))k tokens"
+    }
+}
+
 struct PanelSession: Identifiable, Equatable, Sendable {
     /// The Claude Code conversation id, the one `--resume` takes.
     var id: String
@@ -54,6 +68,10 @@ struct PanelSession: Identifiable, Equatable, Sendable {
     var options: [String] = []
     var steps: [LiveTranscript.Step] = []
     var said = ""
+    /// The last thing you asked, and what has been said since.
+    var asked = ""
+    var reply = ""
+    var context: PanelContext?
     /// Nil when it is not running.
     var host: SessionHost?
     /// The terminal it runs in, by the name it gives itself.
@@ -61,6 +79,10 @@ struct PanelSession: Identifiable, Equatable, Sendable {
 
     /// The step being worked on, counted from 1.
     var stepNumber: Int? { steps.firstIndex { $0.state == .current }.map { $0 + 1 } }
+    /// "3/9" while it runs.
+    var progress: String? { state.isRunning ? stepNumber.map { "\($0)/\(steps.count)" } : nil }
+    /// How much of its ring is drawn: short of the whole, which would look finished.
+    var ring: Double? { state.isRunning ? stepNumber.map { min(0.92, Double($0) / Double(steps.count)) } : nil }
 
     /// An answer is this recent to count as just finished.
     static let finishedFor: TimeInterval = 3600
@@ -90,9 +112,15 @@ struct PanelSession: Identifiable, Equatable, Sendable {
             since: record.since, steps: transcript.steps, said: transcript.said, host: running.host,
             terminalProgram: running.terminalProgram
         )
+        session.asked = transcript.asked
+        session.reply = transcript.reply
+        if transcript.contextTokens > 0 {
+            session.context = PanelContext(
+                tokens: transcript.contextTokens, window: contextWindow(model: transcript.model, used: transcript.contextTokens)
+            )
+        }
         // The plan's own calls are bookkeeping, not what it is doing or asking.
         let call = transcript.pending.last { !PanelText.isBookkeeping($0.name) }
-        let step = session.stepNumber.map { ", step \($0) of \(session.steps.count)" } ?? ""
         switch state {
         case .permission:
             (session.lead, session.line) = PanelText.permission(call)
@@ -105,10 +133,10 @@ struct PanelSession: Identifiable, Equatable, Sendable {
             session.lead = session.question.isEmpty ? "Waits" : "Asks"
             session.line = session.question.isEmpty ? "for your answer" : session.question
         case .working:
-            session.line = PanelText.activity(call) + step
+            session.line = PanelText.activity(call)
             session.command = call?.name == "Bash" ? call?.command ?? "" : ""
         case .background:
-            session.line = "Waiting on a command" + step
+            session.line = "Waiting on a command"
             session.command = transcript.background.last ?? ""
         case .finished, .idle, .closed:
             session.line = PanelText.plain(transcript.said)
@@ -189,6 +217,15 @@ enum PanelText {
     static func terminalName(_ program: String?) -> String { program.flatMap { terminals[$0]?.name } ?? "Terminal" }
 
     static func terminalBundle(_ program: String?) -> String? { program.flatMap { terminals[$0]?.bundle } }
+
+    /// A few lines for a small card: no empty lines, no heading or quote marks.
+    static func excerpt(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("```") }
+            .map { String($0.drop { "#>".contains($0) }).trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
+    }
 
     /// The first line of an answer without its markdown.
     static func plain(_ text: String) -> String {

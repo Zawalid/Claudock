@@ -33,7 +33,7 @@ enum PanelInk {
         (0xA78BFA, 0x6341C4), (0xA8CC5A, 0x56730F), (0xFF7A6B, 0xBB3626), (0xD483E0, 0x8C3A9A),
     ]
 
-    /// The project's colour, the same one the menu bar gives it, darker on a light panel.
+    /// Each project's colour, from the menu bar's, darker on a light panel.
     static func projects(_ names: [String]) -> [String: Color] {
         MenuBarHue.indices(names).mapValues { both(hues[$0 % hues.count].0, 1, hues[$0 % hues.count].1, 1) }
     }
@@ -62,6 +62,8 @@ struct PanelKeycaps: View {
 struct PanelMark: View {
     var state: PanelState
     var size: CGFloat = 18
+    /// How far along its plan is; without one, a working session just turns.
+    var progress: Double?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -84,8 +86,13 @@ struct PanelMark: View {
         case .working:
             ZStack {
                 Circle().stroke(PanelInk.cap, lineWidth: 2)
-                turning(every: 0.95) {
-                    Circle().trim(from: 0, to: 0.25).stroke(PanelInk.text, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                if let progress {
+                    Circle().trim(from: 0, to: progress).stroke(PanelInk.text, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                } else {
+                    turning(every: 0.95) {
+                        Circle().trim(from: 0, to: 0.25).stroke(PanelInk.text, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    }
                 }
             }
             .frame(width: 13.2, height: 13.2)

@@ -170,6 +170,24 @@ private struct Panel {
         #expect(panel.state.panel.order.map(\.id) == [ask])
     }
 
+    @Test func theListIsByProjectUntilToldOtherwiseAndRemembersIt() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        #expect(panel.state.panel.grouping == .project)
+        #expect(panel.state.panel.order.map(\.heading.title) == ["Needs you", panel.box.home.lastPathComponent])
+        _ = panel.state.handle(.down)
+        _ = panel.state.handle(.group)
+        #expect(panel.state.panel.grouping == .status)
+        #expect(panel.state.panel.order.map(\.heading.title) == ["Needs you", "Working"])
+        // The chosen row stays chosen.
+        #expect(panel.state.panel.selected == work)
+        panel.state.opened()
+        #expect(panel.state.panel.grouping == .status)
+        let again = WindowSettings()
+        again.load(from: panel.app.dependencies.context.supportDir.appendingPathComponent("window-settings.json"))
+        #expect(!again.panelByProject)
+    }
+
     @Test func aNumberOpensThatRow() async throws {
         let panel = try await Panel()
         defer { panel.box.cleanup() }

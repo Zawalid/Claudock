@@ -1,7 +1,8 @@
 import SwiftUI
 import ClaudeAccountsCore
 
-/// The session panel: a search field, the sessions by what they need, the chosen one in detail, and two floating bars.
+/// The session panel: a search field, the sessions by project or by what they need, the chosen one in detail, and two
+/// floating bars.
 struct SessionPanelView: View {
     static let size = CGSize(width: 860, height: 600)
     static let radius: CGFloat = 26
@@ -11,7 +12,7 @@ struct SessionPanelView: View {
 
     var body: some View {
         let now = state.app.now()
-        let hues = PanelInk.projects(state.projects)
+        let hues = state.panel.grouping == .project ? [:] : PanelInk.projects(state.projects)
         VStack(spacing: 0) {
             PanelSearchRow(state: state)
             HStack(spacing: 0) {
@@ -118,6 +119,7 @@ private struct PanelSearchRow: View {
             .font(.system(size: 18))
             .tint(PanelInk.text)
             .focused($focused)
+            grouping
             filter
         }
         .padding(.leading, 19).padding(.trailing, 14).padding(.top, 2)
@@ -133,6 +135,29 @@ private struct PanelSearchRow: View {
                 (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
             }
         }
+    }
+
+    private var grouping: some View {
+        HStack(spacing: 0) {
+            ForEach([PanelGrouping.status, .project], id: \.self) { choice in
+                let on = state.panel.grouping == choice
+                Button { state.group(by: choice) } label: {
+                    Text(choice == .status ? "Status" : "Project")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(on ? PanelInk.text : PanelInk.dim)
+                        .padding(.horizontal, 11)
+                        .frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? PanelInk.sel : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(PanelInk.card))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(PanelInk.cardLine, lineWidth: 1))
+        .help("Group by status or by project (⌘G)")
     }
 
     private var filter: some View {
@@ -165,9 +190,9 @@ private struct PanelList: View {
     let now: Date
 
     private struct Section: Identifiable {
-        var group: PanelGroup
+        var heading: PanelHeading
         var ids: [String]
-        var id: Int { group.rawValue }
+        var id: PanelHeading { heading }
     }
 
     private static let top = "top"
@@ -175,10 +200,10 @@ private struct PanelList: View {
     private var sections: [Section] {
         var out: [Section] = []
         for entry in state.panel.order {
-            if out.last?.group == entry.group {
+            if out.last?.heading == entry.heading {
                 out[out.count - 1].ids.append(entry.id)
             } else {
-                out.append(Section(group: entry.group, ids: [entry.id]))
+                out.append(Section(heading: entry.heading, ids: [entry.id]))
             }
         }
         return out
@@ -191,15 +216,17 @@ private struct PanelList: View {
                     Color.clear.frame(height: 0).id(Self.top)
                     ForEach(sections) { section in
                         HStack(spacing: 7) {
-                            Text(section.group.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim)
+                            Text(section.heading.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim)
                             Text("\(section.ids.count)").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(PanelInk.faint)
                         }
                         .padding(.horizontal, 10)
-                        .padding(.top, section.id == sections.first?.id ? 2 : 11)
-                        .padding(.bottom, 5)
+                        .padding(.top, section.id == sections.first?.id ? 2 : 9)
+                        .padding(.bottom, 4)
                         ForEach(section.ids, id: \.self) { id in
                             if let session = state.session(id) {
-                                PanelRow(state: state, session: session, number: number(of: id), hues: hues, now: now)
+                                PanelRow(
+                                    state: state, session: session, heading: section.heading, number: number(of: id), hues: hues, now: now
+                                )
                                     .id(id)
                             }
                         }
@@ -235,6 +262,7 @@ private struct PanelList: View {
 private struct PanelRow: View {
     let state: SessionPanelModel
     let session: PanelSession
+    let heading: PanelHeading
     let number: Int?
     let hues: [String: Color]
     let now: Date
@@ -246,30 +274,44 @@ private struct PanelRow: View {
             if selected { state.run(.open) } else { state.select(session.id) }
         } label: {
             HStack(spacing: 12) {
-                PanelMark(state: session.state).frame(width: 20)
+                PanelMark(state: session.state, progress: session.ring).frame(width: 20)
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(session.title).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
-                    Text(line).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                    if !onOneLine {
+                        Text(line).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
             .padding(.leading, 9).padding(.trailing, 10)
-            .frame(height: 45)
+            .frame(height: onOneLine ? 32 : 45)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? PanelInk.sel : hovered ? PanelInk.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(onOneLine ? session.line : "")
     }
 
-    /// The project in its colour, then what the session is doing.
+    private var underProject: Bool {
+        if case .project = heading { return true }
+        return false
+    }
+
+    /// Under its project a row needs one line, unless typing may have found words to show in it.
+    private var onOneLine: Bool { underProject && state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// The project in its colour, unless the heading names it, then what the session is doing.
     private var line: AttributedString {
-        var project = AttributedString(session.project)
-        project.font = .system(size: 12, weight: .semibold)
-        project.foregroundColor = hues[session.project] ?? PanelInk.dim
-        var out = project + AttributedString("\u{2002}")
+        var out = AttributedString()
+        if !underProject {
+            var project = AttributedString(session.project)
+            project.font = .system(size: 12, weight: .semibold)
+            project.foregroundColor = hues[session.project] ?? PanelInk.text
+            out = project + AttributedString("\u{2002}")
+        }
         if let match = state.found(in: session.id), !session.state.needsYou {
             var rest = AttributedString(match.before)
             rest.foregroundColor = PanelInk.dim
@@ -297,16 +339,24 @@ private struct PanelRow: View {
         return out
     }
 
+    /// The step it is on, else how long it has been this way.
+    private var aside: (text: String, urgent: Bool) {
+        // Asked while the panel was open: the row stays where it is, so it says so here.
+        if onOneLine, session.state.needsYou { return (session.state == .question ? "asks you" : "wants an OK", true) }
+        return (session.progress ?? PanelText.age(session.since, now: now), false)
+    }
+
     @ViewBuilder private var trailing: some View {
         if let number {
             PanelKeycaps(keys: ["⌘", "\(number)"])
         } else {
             HStack(spacing: 7) {
+                Text(aside.text).font(.system(size: 12)).monospacedDigit()
+                    .foregroundStyle(aside.urgent ? PanelInk.orange : PanelInk.faint)
                 if let account = session.accountId.flatMap({ state.app.account(id: $0) }) {
                     Circle().fill(AccountColor.resolve(for: account).color).frame(width: 6, height: 6)
                         .accessibilityLabel(account.label)
                 }
-                Text(PanelText.age(session.since, now: now)).font(.system(size: 12)).monospacedDigit().foregroundStyle(PanelInk.faint)
             }
             .frame(minWidth: 42, alignment: .trailing)
         }
@@ -325,15 +375,18 @@ private struct PanelDetail: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(session.title).font(.system(size: 16, weight: .semibold)).lineLimit(2)
             HStack(spacing: 7) {
-                PanelMark(state: session.state, size: 13)
-                Text(status)
-                    .font(.system(size: 12.5, weight: session.state.needsYou ? .medium : .regular))
-                    .foregroundStyle(session.state.needsYou ? PanelInk.orange : PanelInk.dim)
-                    .lineLimit(1)
+                PanelMark(state: session.state, size: 13, progress: session.ring)
+                HStack(spacing: 0) {
+                    Text(status).lineLimit(1)
+                    // A long activity gives way, not the step and the time.
+                    Text(statusEnd).lineLimit(1).fixedSize()
+                }
+                .font(.system(size: 12.5, weight: session.state.needsYou ? .medium : .regular))
+                .foregroundStyle(session.state.needsYou ? PanelInk.orange : PanelInk.dim)
             }
             .padding(.top, 5)
             preview
-                .padding(.top, 14)
+                .padding(.top, 2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
             information
@@ -346,11 +399,24 @@ private struct PanelDetail: View {
         switch session.state {
         case .permission: return "Wants your permission"
         case .question: return "Asks you a question"
-        case .working: return session.line.components(separatedBy: ", step ").first ?? session.line
+        case .working: return session.line
         case .background: return "Waiting on a command"
         case .finished: return "Finished"
         case .idle: return "Idle"
         case .closed: return "Closed"
+        }
+    }
+
+    private var statusEnd: String {
+        let age = PanelText.age(session.since, now: now)
+        switch session.state {
+        case .permission, .question: return age == "now" ? "" : ", \(age)"
+        case .working, .background:
+            let step = session.stepNumber.map { ", step \($0) of \(session.steps.count)" } ?? ""
+            return step + (age == "now" ? "" : ", for \(age)")
+        case .finished: return age == "now" ? " just now" : " \(age) ago"
+        case .idle: return age == "now" ? "" : " for \(age)"
+        case .closed: return age == "now" ? "" : ", used \(age) ago"
         }
     }
 
@@ -359,15 +425,25 @@ private struct PanelDetail: View {
         return "Answer in Claude."
     }
 
-    @ViewBuilder private var preview: some View {
+    /// As much as there is room for: what was said goes first, then what was asked.
+    private var preview: some View {
+        ViewThatFits(in: .vertical) {
+            contents(asked: true, said: true)
+            contents(asked: true, said: false)
+            contents(asked: false, said: false)
+        }
+    }
+
+    @ViewBuilder private func contents(asked: Bool, said: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             switch session.state {
             case .permission:
-                if !session.command.isEmpty { commandCard(session.command) }
+                if !session.command.isEmpty { commandCard(session.command, lines: 6) }
                 hint(session.note.isEmpty ? answerIn : "\(sentence(session.note)) \(answerIn)")
                 plan
+                if asked { youAsked(session.asked) }
             case .question:
-                if !session.question.isEmpty { textCard(session.question, lines: 5) }
+                if !session.question.isEmpty { textCard(session.question, lines: 5).padding(.top, 12) }
                 ForEach(Array(session.options.prefix(4).enumerated()), id: \.offset) { _, option in
                     HStack(spacing: 10) {
                         Circle().strokeBorder(PanelInk.faint, lineWidth: 1.3).frame(width: 12, height: 12)
@@ -379,42 +455,74 @@ private struct PanelDetail: View {
                     .padding(.top, 6)
                 }
                 hint(answerIn)
+                if asked { youAsked(session.asked) }
             case .working, .background:
-                if !session.command.isEmpty { commandCard(session.command) }
+                if asked { youAsked(session.asked) }
+                if !session.command.isEmpty { commandCard(session.command, lines: 3) }
                 if session.state == .background { hint("Claude carries on by itself when it finishes.") }
                 plan
-                if session.command.isEmpty, session.steps.isEmpty, !session.said.isEmpty { textCard(session.said, lines: 8) }
+                if said { claudeSaid(session.reply, lines: 2) }
             case .finished, .idle:
-                textCard(session.said.isEmpty ? "Nothing has been said yet." : session.said, lines: 10)
+                // Without an answer since, what was asked is not what this answers.
+                if asked, !session.reply.isEmpty { youAsked(session.asked) }
+                claudeSaid(session.said.isEmpty ? "Nothing has been said yet." : session.said, lines: 9)
             case .closed:
-                let said = state.looked[session.id] ?? ""
-                textCard(said.isEmpty ? session.line : said, lines: 10)
+                let looked = state.looked[session.id]
+                if asked, let looked, !looked.reply.isEmpty { youAsked(looked.asked) }
+                claudeSaid((looked?.said).flatMap { $0.isEmpty ? nil : $0 } ?? session.line, lines: 9)
             }
         }
+    }
+
+    @ViewBuilder private func youAsked(_ text: String) -> some View {
+        if !text.isEmpty {
+            labelled("You asked") {
+                // Your own words, as they are.
+                Text(verbatim: PanelText.excerpt(text)).font(.system(size: 12.5)).lineSpacing(3).lineLimit(2)
+                    .padding(.horizontal, 13).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(PanelCard())
+            }
+        }
+    }
+
+    @ViewBuilder private func claudeSaid(_ text: String, lines: Int) -> some View {
+        if !text.isEmpty {
+            labelled("Claude said") { textCard(PanelText.excerpt(text), lines: lines) }
+        }
+    }
+
+    private func labelled<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim)
+            content()
+        }
+        .padding(.top, 12)
     }
 
     private func sentence(_ text: String) -> String {
         text.hasSuffix(".") || text.hasSuffix("?") || text.hasSuffix("!") ? text : text + "."
     }
 
-    private func commandCard(_ command: String) -> some View {
+    private func commandCard(_ command: String, lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("$").foregroundStyle(PanelInk.faint)
-            Text(command).lineLimit(6).frame(maxWidth: .infinity, alignment: .leading)
+            Text(command).lineLimit(lines).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: 12, design: .monospaced))
         .lineSpacing(3)
         .padding(.horizontal, 13).padding(.vertical, 11)
         .modifier(PanelCard())
+        .padding(.top, 12)
     }
 
     @ViewBuilder private func textCard(_ text: String, lines: Int) -> some View {
         if !text.isEmpty {
             Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
-                .font(.system(size: 13.5))
+                .font(.system(size: 12.5))
                 .lineSpacing(3)
                 .lineLimit(lines)
-                .padding(.horizontal, 13).padding(.vertical, 11)
+                .padding(.horizontal, 13).padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(PanelCard())
         }
@@ -429,14 +537,18 @@ private struct PanelDetail: View {
         if !session.steps.isEmpty {
             let current = session.steps.firstIndex { $0.state == .current } ?? 0
             let first = max(0, min(current - 2, session.steps.count - 6))
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(session.steps.enumerated()).dropFirst(first).prefix(6), id: \.offset) { _, step in
                     HStack(spacing: 9) {
                         if step.state == .done {
                             Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(PanelInk.faint)
                                 .frame(width: 14)
                         } else {
-                            PanelMark(state: step.state == .current && !session.state.needsYou ? session.state : .idle, size: 13).frame(width: 14)
+                            PanelMark(
+                                state: step.state == .current && !session.state.needsYou ? session.state : .idle, size: 13,
+                                progress: step.state == .current ? session.ring : nil
+                            )
+                            .frame(width: 14)
                         }
                         Text(step.text)
                             .font(.system(size: 12.5, weight: step.state == .current ? .semibold : .regular))
@@ -453,9 +565,23 @@ private struct PanelDetail: View {
         let account = session.accountId.flatMap { state.app.account(id: $0) }
         let room = session.accountId.flatMap { id in state.app.planCards.first { $0.id == id }?.room }
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Information").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim).padding(.bottom, 3)
-            row("Project", first: true) {
-                Text(session.project).fontWeight(.semibold).foregroundStyle(hues[session.project] ?? PanelInk.text)
+            if let context = session.context {
+                row("Context") {
+                    if let share = context.share {
+                        Capsule().fill(PanelInk.cap).frame(width: 64, height: 4)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(share >= 0.9 ? PanelInk.orange : PanelInk.text).frame(width: max(4, 64 * share))
+                            }
+                            .accessibilityHidden(true)
+                    }
+                    Text(context.words).monospacedDigit()
+                }
+            }
+            // Under a project heading the list has already said which.
+            if state.panel.grouping == .status {
+                row("Project") {
+                    Text(session.project).fontWeight(.semibold).foregroundStyle(hues[session.project] ?? PanelInk.text)
+                }
             }
             if !session.branch.isEmpty, session.branch != "HEAD" {
                 row("Branch") { Text(session.branch).truncationMode(.middle) }
@@ -467,16 +593,13 @@ private struct PanelDetail: View {
                     if let room, room <= 10 { Text("\(100 - room)% used").foregroundStyle(PanelInk.orange) }
                 }
             }
-            row(session.state.needsYou ? "Waiting" : session.state.isRunning ? "Running" : "Last active") {
-                let age = PanelText.age(session.since, now: now)
-                Text(session.state.needsYou || session.state.isRunning || age == "now" ? age : "\(age) ago").monospacedDigit()
-            }
         }
+        .padding(.top, 14)
     }
 
-    private func row<Content: View>(_ name: String, first: Bool = false, @ViewBuilder value: () -> Content) -> some View {
+    private func row<Content: View>(_ name: String, @ViewBuilder value: () -> Content) -> some View {
         VStack(spacing: 0) {
-            if !first { Rectangle().fill(PanelInk.hair).frame(height: 1) }
+            Rectangle().fill(PanelInk.hair).frame(height: 1)
             HStack(spacing: 12) {
                 Text(name).foregroundStyle(PanelInk.dim)
                 Spacer(minLength: 0)

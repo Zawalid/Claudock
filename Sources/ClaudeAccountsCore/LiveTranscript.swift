@@ -34,6 +34,13 @@ public struct LiveTranscript: Equatable, Sendable {
 
     /// The first thing you wrote in what was read.
     public private(set) var prompt = ""
+    /// The last thing you asked, and what Claude has said since.
+    public private(set) var asked = ""
+    public private(set) var reply = ""
+    /// What the last answer was sent, in tokens: the size of the context now. 0 when not known.
+    public private(set) var contextTokens = 0
+    /// The model that gave that answer.
+    public private(set) var model = ""
     public private(set) var branch = ""
     /// The last thing Claude said.
     public private(set) var said = ""
@@ -65,6 +72,7 @@ public struct LiveTranscript: Equatable, Sendable {
         case "custom-title": custom = object["customTitle"] as? String ?? custom
         case "ai-title": generated = object["aiTitle"] as? String ?? generated
         case "summary": summary = object["summary"] as? String ?? summary
+        case "system" where object["subtype"] as? String == "compact_boundary": contextTokens = 0
         default: break
         }
         if (object["isSidechain"] as? Bool) == true || (object["isMeta"] as? Bool) == true { return }
@@ -73,6 +81,11 @@ public struct LiveTranscript: Equatable, Sendable {
         if line.range(of: Data("<task-id>".utf8)) != nil { notice(String(decoding: line, as: UTF8.self)) }
         guard let message = object["message"] as? [String: Any] else { return }
         if type == "user" {
+            // The summary written after compacting is not something you asked.
+            if object["isCompactSummary"] as? Bool != true, let typed = Self.typed(message) {
+                asked = String(typed.prefix(400))
+                reply = ""
+            }
             takeYours(message)
         } else if type == "assistant" {
             takeAnswer(message)
@@ -103,6 +116,21 @@ public struct LiveTranscript: Equatable, Sendable {
         if prompt.isEmpty { prompt = String(text.prefix(400)) }
     }
 
+    /// What you typed, without the notes the apps put around it, or nil when nothing was.
+    private static func typed(_ message: [String: Any]) -> String? {
+        let parts = (message["content"] as? String).map { [$0] }
+            ?? (message["content"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+        let kept = parts.compactMap { part -> String? in
+            var text = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            while text.hasPrefix("<system-reminder"), let end = text.range(of: "</system-reminder[^>]*>", options: .regularExpression) {
+                text = String(text[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let appSpeaking = ["<", "[Request interrupted", "[Image:", "Caveat:"].contains { text.hasPrefix($0) }
+            return text.isEmpty || appSpeaking ? nil : text
+        }
+        return kept.isEmpty ? nil : kept.joined(separator: "\n")
+    }
+
     private mutating func takeAnswer(_ message: [String: Any]) {
         // One answer is written a block at a time, under one id. A new id means the earlier calls are over.
         let id = message["id"] as? String ?? ""
@@ -110,11 +138,20 @@ public struct LiveTranscript: Equatable, Sendable {
             pending = []
             answer = id
         }
+        let usage = message["usage"] as? [String: Any] ?? [:]
+        let sent = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
+        if sent > 0 {
+            contextTokens = sent
+            model = message["model"] as? String ?? model
+        }
         for block in message["content"] as? [[String: Any]] ?? [] {
             switch block["type"] as? String {
             case "text":
                 let text = (block["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { said = String(text.prefix(2000)) }
+                if !text.isEmpty {
+                    said = String(text.prefix(2000))
+                    reply = said
+                }
             case "tool_use":
                 guard let name = block["name"] as? String, let callId = block["id"] as? String else { continue }
                 take(callId, name: name, input: block["input"] as? [String: Any] ?? [:])
@@ -236,6 +273,25 @@ public struct LiveTranscriptReader: Sendable {
         }
         transcript = reading
     }
+}
+
+/// The context window Claude Code gives a model, or nil when it depends on a choice the transcript does not record.
+/// Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later have 1M by default (code.claude.com/docs, model config).
+/// Older ones reach it only through their `[1m]` variant, which is not written down.
+public func contextWindow(model: String, used: Int) -> Int? {
+    if let found = model.firstMatch(of: /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/) {
+        let version = (Int(found.2) ?? 0, found.3.flatMap { Int($0) } ?? 0)
+        let large = switch found.1 {
+        case "fable": true
+        case "sonnet": version.0 >= 5
+        case "opus": version >= (4, 7)
+        case "haiku": version >= (5, 5)
+        default: false
+        }
+        if large { return 1_000_000 }
+    }
+    // More than the smaller window holds can only be the larger one.
+    return used > 200_000 ? 1_000_000 : nil
 }
 
 /// What a session is doing now.
