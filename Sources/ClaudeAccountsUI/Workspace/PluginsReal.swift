@@ -146,7 +146,9 @@ enum RealPlugins {
 
     /// The Terminal line of an account's command with quoted arguments: `claude2 plugin install 'a@b'`.
     static func line(command: String, _ arguments: [String]) -> String {
-        ([command] + arguments.map { $0.allSatisfy { $0.isLetter || $0.isNumber || "-_.@/:".contains($0) } ? $0 : TerminalLauncher.quote($0) })
+        // Looked at one scalar at a time: some letters join the character after them into one.
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.@/:")
+        return ([command] + arguments.map { $0.unicodeScalars.allSatisfy(plain.contains) ? $0 : TerminalLauncher.quote($0) })
             .joined(separator: " ")
     }
 }

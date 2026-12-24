@@ -29,7 +29,8 @@ enum TerminalLauncher {
 
     /// Single quotes around `text`, safe for any characters in it.
     static func quote(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        // Byte for byte: by default a quote with an accent glued to it is not counted as a quote.
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
     }
 
     /// Writes the file into `folder` and returns its URL. The file is private to the user and can be run.
