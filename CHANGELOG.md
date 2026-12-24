@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 - A session panel on ⌥⌘K, from any app: every running Claude Code session across accounts, listed under its project
   with the ones waiting for you on top (⌘G lists them by status instead). Each has a ring for how far its plan is, and
   the chosen one shows what you last asked, what Claude said since and how full its context is. Press Return to jump
