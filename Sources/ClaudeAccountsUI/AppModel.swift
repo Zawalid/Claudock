@@ -232,6 +232,10 @@ public final class AppModel {
     /// Usage counted from the accounts' transcripts.
     let usageFiles: UsageFilesModel
     let toolUse: ToolUseModel
+    /// The sessions running now, for the session panel and the menu bar count.
+    let live: LiveSessionsModel
+    /// The session panel, its shortcut and its watch. Set up by the app, not by tests.
+    @ObservationIgnored var sessionPanel: SessionPanelController?
     /// Activity, read from the backup folders every change leaves behind.
     let safetyFiles: SafetyFilesModel
     /// The account whose Bring in now dialog is open.
@@ -295,6 +299,16 @@ public final class AppModel {
         usageFiles = UsageFilesModel(dependencies: dependencies, store: workspace.watch)
         toolUse = ToolUseModel(dependencies: dependencies)
         safetyFiles = SafetyFilesModel(dependencies: dependencies, store: workspace.safety)
+        live = LiveSessionsModel(dependencies: dependencies)
+        live.accounts = { [weak self] in self?.accounts ?? [] }
+        live.titles = { [weak self] in
+            Dictionary(
+                (self?.workspace.sessions.sessions ?? []).filter { !$0.cliId.isEmpty }.map { ($0.cliId, $0.title) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
+        // A conversation that only just started: read the list again, at most every few seconds.
+        live.unknown = { [weak self] in Task { await self?.sessionFiles.reload(maxAge: 10) } }
         libraryFiles.accounts = { [weak self] in self?.accounts ?? [] }
         libraryFiles.say = { [weak self] text in self?.notify(text) }
         libraryFiles.sayWithUndo = { [weak self] text, undo in self?.notify(text, actionLabel: "Undo", run: undo) }

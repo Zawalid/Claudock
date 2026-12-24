@@ -1,0 +1,199 @@
+import Foundation
+import ClaudeAccountsCore
+
+// One row of the session panel, and the words it is written with. Pure: the same input gives the same row.
+
+enum PanelState: Equatable, Sendable {
+    case permission, question, working, background, finished, idle, closed
+
+    var needsYou: Bool { self == .permission || self == .question }
+    var isRunning: Bool { self == .working || self == .background }
+
+    var group: PanelGroup {
+        switch self {
+        case .permission, .question: return .needsYou
+        case .working, .background: return .working
+        case .finished: return .finished
+        case .idle: return .idle
+        case .closed: return .earlier
+        }
+    }
+}
+
+enum PanelGroup: Int, CaseIterable, Sendable {
+    case needsYou, working, finished, idle, earlier
+
+    var title: String {
+        switch self {
+        case .needsYou: return "Needs you"
+        case .working: return "Working"
+        case .finished: return "Finished"
+        case .idle: return "Idle"
+        case .earlier: return "Earlier"
+        }
+    }
+}
+
+struct PanelSession: Identifiable, Equatable, Sendable {
+    /// The Claude Code conversation id, the one `--resume` takes.
+    var id: String
+    var title: String
+    var project: String
+    var folder: String
+    var branch = ""
+    var accountId: String?
+    var state: PanelState
+    /// Since when it has been this way; for a closed one, when it was last used.
+    var since: Date
+    /// The words in the accent colour that start the line, such as "Wants to run".
+    var lead = ""
+    var line = ""
+    var command = ""
+    var note = ""
+    var question = ""
+    var options: [String] = []
+    var steps: [LiveTranscript.Step] = []
+    var said = ""
+    /// Nil when it is not running.
+    var host: SessionHost?
+    /// The terminal it runs in, by the name it gives itself.
+    var terminalProgram: String?
+
+    /// The step being worked on, counted from 1.
+    var stepNumber: Int? { steps.firstIndex { $0.state == .current }.map { $0 + 1 } }
+
+    /// An answer is this recent to count as just finished.
+    static let finishedFor: TimeInterval = 3600
+
+    static func make(_ running: RunningSession, transcript: LiveTranscript?, title: String?, now: Date) -> PanelSession {
+        let record = running.record
+        let transcript = transcript ?? LiveTranscript()
+        let live = liveState(status: record.status, waitingFor: record.waitingFor, transcript: transcript, runsShell: running.runsShell)
+        let state: PanelState
+        switch live {
+        case .permission: state = .permission
+        case .question: state = .question
+        case .working: state = .working
+        case .background: state = .background
+        case .idle: state = !transcript.said.isEmpty && now.timeIntervalSince(record.since) < finishedFor ? .finished : .idle
+        }
+        let project = PanelText.project(record.cwd)
+        let asked = transcript.prompt.split(whereSeparator: \.isNewline).first.map { String($0.prefix(70)) }
+        var session = PanelSession(
+            id: record.sessionId,
+            title: [title, transcript.title, asked].compactMap { $0 }.first { !$0.isEmpty } ?? (record.cwd as NSString).lastPathComponent,
+            project: project, folder: record.cwd, branch: transcript.branch, accountId: running.accountId, state: state,
+            since: record.since, steps: transcript.steps, said: transcript.said, host: running.host,
+            terminalProgram: running.terminalProgram
+        )
+        // The plan's own calls are bookkeeping, not what it is doing or asking.
+        let call = transcript.pending.last { !PanelText.isBookkeeping($0.name) }
+        let step = session.stepNumber.map { ", step \($0) of \(session.steps.count)" } ?? ""
+        switch state {
+        case .permission:
+            (session.lead, session.line) = PanelText.permission(call)
+            session.command = call?.command ?? ""
+            session.note = call?.note ?? ""
+        case .question:
+            let asked = transcript.pending.last { $0.name == "AskUserQuestion" }
+            session.question = asked?.question ?? ""
+            session.options = asked?.options ?? []
+            session.lead = session.question.isEmpty ? "Waits" : "Asks"
+            session.line = session.question.isEmpty ? "for your answer" : session.question
+        case .working:
+            session.line = PanelText.activity(call) + step
+            session.command = call?.name == "Bash" ? call?.command ?? "" : ""
+        case .background:
+            session.line = "Waiting on a command" + step
+            session.command = transcript.background.last ?? ""
+        case .finished, .idle, .closed:
+            session.line = PanelText.plain(transcript.said)
+        }
+        return session
+    }
+}
+
+enum PanelText {
+    private static let edits: Set<String> = ["Edit", "MultiEdit", "NotebookEdit"]
+
+    static func isBookkeeping(_ tool: String) -> Bool {
+        ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].contains(tool)
+            || tool.hasSuffix("__update_plan") || tool.hasSuffix("__wrap_up")
+    }
+
+    private static func file(_ path: String) -> String { (path as NSString).lastPathComponent }
+
+    /// "create issue" for `mcp__github__create_issue`.
+    private static func tool(_ name: String) -> String {
+        guard name.hasPrefix("mcp__") else { return name }
+        return (name.components(separatedBy: "__").last ?? name).replacingOccurrences(of: "_", with: " ")
+    }
+
+    static func permission(_ call: LiveTranscript.Call?) -> (lead: String, line: String) {
+        guard let call else { return ("Wants", "your permission") }
+        if call.name == "Bash" { return ("Wants to run", call.command) }
+        if call.name == "ExitPlanMode" { return ("Has a plan", "for you to approve") }
+        if edits.contains(call.name) { return ("Wants to edit", file(call.command)) }
+        if call.name == "Write" { return ("Wants to write", file(call.command)) }
+        if call.name == "Read" { return ("Wants to read", file(call.command)) }
+        return ("Wants to use", tool(call.name))
+    }
+
+    /// What a working session is doing, from the call it is in.
+    static func activity(_ call: LiveTranscript.Call?) -> String {
+        guard let call else { return "Thinking" }
+        if edits.contains(call.name) { return "Editing \(file(call.command))" }
+        switch call.name {
+        case "Write": return "Writing \(file(call.command))"
+        case "Read": return "Reading \(file(call.command))"
+        case "Grep", "Glob": return "Searching the code"
+        case "Bash": return call.note.isEmpty ? call.command : call.note
+        case "Agent", "Task": return call.note.isEmpty ? "Running a helper" : "Running a helper: \(call.note)"
+        case "WebSearch", "WebFetch": return "Looking on the web"
+        case "AskUserQuestion": return "Asking you"
+        default: return "Using \(tool(call.name))"
+        }
+    }
+
+    /// The name of the project a folder belongs to: its own name, or the repository's for a worktree inside it.
+    static func project(_ folder: String) -> String {
+        var path = folder
+        if path.contains("/scratch-workspaces/") { return "Scratch" }
+        if let inside = path.range(of: "/.claude/worktrees/") { path = String(path[..<inside.lowerBound]) }
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path.isEmpty ? "No project" : (path as NSString).lastPathComponent
+    }
+
+    /// "now", "4 min", "2 h", "3 d".
+    static func age(_ since: Date, now: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(since) / 60))
+        if minutes < 1 { return "now" }
+        if minutes < 60 { return "\(minutes) min" }
+        return minutes < 1440 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
+    }
+
+    /// The terminals that name themselves in `TERM_PROGRAM`.
+    private static let terminals: [String: (name: String, bundle: String)] = [
+        "Apple_Terminal": ("Terminal", "com.apple.Terminal"),
+        "iTerm.app": ("iTerm", "com.googlecode.iterm2"),
+        "vscode": ("the editor", "com.microsoft.VSCode"),
+        "ghostty": ("Ghostty", "com.mitchellh.ghostty"),
+        "WezTerm": ("WezTerm", "com.github.wez.wezterm"),
+        "WarpTerminal": ("Warp", "dev.warp.Warp-Stable"),
+    ]
+
+    static func terminalName(_ program: String?) -> String { program.flatMap { terminals[$0]?.name } ?? "Terminal" }
+
+    static func terminalBundle(_ program: String?) -> String? { program.flatMap { terminals[$0]?.bundle } }
+
+    /// The first line of an answer without its markdown.
+    static func plain(_ text: String) -> String {
+        var line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        while let first = line.first, "#>-*".contains(first) {
+            line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        line = line.replacing(/\[([^\]]*)\]\([^)]*\)/) { String($0.1) }
+        line = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        return String(line.prefix(200))
+    }
+}

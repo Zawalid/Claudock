@@ -8,6 +8,7 @@ public struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
     @State private var appActive = NSApplication.shared.isActive
     /// The sidebar item selected when the app last ran.
     @AppStorage("lastSelection") private var lastSelection = ""
@@ -21,6 +22,8 @@ public struct RootView: View {
     private var solid: Bool { solidSetting || reduceTransparency }
 
     public var body: some View {
+        // So the session panel can open this window too, when there is no menu bar item to remember how.
+        let _ = MainWindow.opener = { [openWindow] in openWindow(id: "main") }
         let sheet = model.activeSheet
         ZStack {
             WindowGlass()

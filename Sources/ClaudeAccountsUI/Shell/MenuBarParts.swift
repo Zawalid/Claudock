@@ -29,15 +29,20 @@ enum MenuBarHue {
 
     /// One colour for each name, in the order given: two names that would share one do not.
     static func map(_ names: [String]) -> [String: Color] {
+        indices(names).mapValues { Color(hex: palette[$0]) }
+    }
+
+    /// Which colour of the palette each name takes, so another surface can give the same names its own shades.
+    static func indices(_ names: [String]) -> [String: Int] {
         var taken = Set<Int>()
-        var result: [String: Color] = [:]
+        var result: [String: Int] = [:]
         for name in names where !name.isEmpty && result[name] == nil {
             var index = ProjectHue.hash(name) % palette.count
             if taken.count < palette.count {
                 while taken.contains(index) { index = (index + 1) % palette.count }
             }
             taken.insert(index)
-            result[name] = Color(hex: palette[index])
+            result[name] = index
         }
         return result
     }

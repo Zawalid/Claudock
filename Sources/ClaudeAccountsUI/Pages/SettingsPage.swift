@@ -206,6 +206,9 @@ private struct GeneralForm: View {
             SettingRow("Account for new projects", "A project with no conversations yet, and none chosen on its page, opens with this account.") {
                 choice("Account for new projects", $settings.defaultAccount, [("", "The main account")] + model.accounts.filter { !$0.isDefault }.map { ($0.id, $0.label) })
             }
+            SettingRow("Session panel", settings.shortcutProblem ?? "Press these keys in any app to see what every running session is doing, and jump to one. With them on, \(Brand.productName) keeps running when its window is closed.") {
+                choice("Session panel shortcut", $settings.panelShortcut, PanelShortcut.allCases.map { ($0, $0.title) })
+            }
         }
         Group("This version") {
             if model.updates.isAvailable {

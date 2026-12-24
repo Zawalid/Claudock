@@ -69,7 +69,14 @@ public struct DesktopLinker: Sendable {
         },
         send: { link, pid in try await AppleEventLink.send(link, to: pid) },
         isReady: { NSRunningApplication(processIdentifier: $0)?.isFinishedLaunching == true },
-        activate: { NSRunningApplication(processIdentifier: $0)?.activate(options: [.activateAllWindows]) }
+        activate: { pid in
+            guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+            NSApp?.yieldActivation(to: app)
+            // macOS may refuse an app that is not in front; opening it again brings it forward then.
+            if !app.activate(options: [.activateAllWindows]), let url = app.bundleURL {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            }
+        }
     )
 }
 
@@ -143,7 +150,7 @@ extension AppModel {
     }
 
     /// A newer link replaces one still waiting for its copy to start.
-    private func openInDesktop(_ link: URL, account id: String) {
+    func openInDesktop(_ link: URL, account id: String) {
         desktopLinkTask?.cancel()
         desktopLinkTask = Task { await deliver(link, to: id) }
     }

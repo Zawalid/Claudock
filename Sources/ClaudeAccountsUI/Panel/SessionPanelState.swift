@@ -1,0 +1,101 @@
+import Foundation
+
+/// The order of the panel's rows and which one is chosen. Rows are placed when the panel opens, or the search or
+/// account changes, and then stay where they are: a list that moves under your finger opens the wrong session.
+struct SessionPanel: Equatable {
+    struct Entry: Equatable {
+        var id: String
+        var group: PanelGroup
+    }
+
+    var query = ""
+    /// An account id, or nil for all.
+    var account: String?
+    private(set) var order: [Entry] = []
+    var selected: String?
+
+    /// - Parameters:
+    ///   - earlier: conversations that are not running; only shown when something is typed.
+    ///   - found: ids whose conversation holds the words typed.
+    mutating func arrange(_ live: [PanelSession], earlier: [PanelSession] = [], found: Set<String> = []) {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var list = words.isEmpty ? live : live + earlier
+        if let account { list = list.filter { $0.accountId == account } }
+        if !words.isEmpty {
+            list = list.filter { session in
+                found.contains(session.id)
+                    || [session.title, session.project, session.branch, session.line, session.said].joined(separator: " ").lowercased().contains(words)
+            }
+        }
+        list.sort { lhs, rhs in
+            if lhs.state.group != rhs.state.group { return lhs.state.group.rawValue < rhs.state.group.rawValue }
+            // What has waited longest for you first; elsewhere the newest first.
+            if lhs.since != rhs.since { return lhs.state.needsYou ? lhs.since < rhs.since : lhs.since > rhs.since }
+            return lhs.id < rhs.id
+        }
+        order = list.map { Entry(id: $0.id, group: $0.state.group) }
+        if !order.contains(where: { $0.id == selected }) { selected = order.first?.id }
+    }
+
+    /// Takes in a newer reading without moving anything: what is gone leaves, what is new joins the end of its group.
+    mutating func follow(_ live: [PanelSession]) {
+        // While searching, the list is what the words found.
+        guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let shown = account.map { id in live.filter { $0.accountId == id } } ?? live
+        let present = Set(shown.map(\.id))
+        let before = order.firstIndex { $0.id == selected }
+        order.removeAll { !present.contains($0.id) }
+        let known = Set(order.map(\.id))
+        for session in shown where !known.contains(session.id) {
+            let at = order.lastIndex { $0.group.rawValue <= session.state.group.rawValue }.map { $0 + 1 } ?? 0
+            order.insert(Entry(id: session.id, group: session.state.group), at: at)
+        }
+        if !order.contains(where: { $0.id == selected }) {
+            selected = order.isEmpty ? nil : order[min(before ?? 0, order.count - 1)].id
+        }
+    }
+
+    mutating func move(_ step: Int) {
+        guard let at = order.firstIndex(where: { $0.id == selected }) else {
+            selected = order.first?.id
+            return
+        }
+        selected = order[max(0, min(order.count - 1, at + step))].id
+    }
+
+    /// The row a number key stands for, counted from 1.
+    func row(_ number: Int) -> String? {
+        order.indices.contains(number - 1) ? order[number - 1].id : nil
+    }
+}
+
+/// What a key press means in the panel. Typing goes to the search field, so only these are taken.
+enum PanelKey: Equatable {
+    case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy
+    case jump(Int)
+
+    /// The keys 1 to 9 by their place, since what they type depends on the keyboard.
+    private static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+
+    static func from(keyCode: UInt16, characters: String?, command: Bool, shift: Bool) -> PanelKey? {
+        switch keyCode {
+        case 126: return .up
+        case 125: return .down
+        case 36, 76: return !command ? .run : shift ? .continueElsewhere : .terminal
+        case 53: return .back
+        default: break
+        }
+        guard command else { return nil }
+        if let at = digits.firstIndex(of: keyCode) { return .jump(at + 1) }
+        switch characters?.lowercased() {
+        case "k": return .actions
+        case "p": return .accounts
+        case "y": return .transcript
+        case "n": return .newSession
+        case "c": return shift ? .copy : nil
+        default: return nil
+        }
+    }
+}

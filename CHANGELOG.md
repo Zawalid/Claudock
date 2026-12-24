@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A session panel on ⌥⌘K, from any app: every running Claude Code session in one list across accounts, the ones
+  waiting for you first, then what the others are doing and how far along they are, then the ones that finished.
+  Search it (older conversations too), press Return to jump to a session, ⌘K for more. The menu bar shows how many
+  are waiting and has a button for the panel. Settings changes the shortcut or turns it off; with it on, Claudock
+  keeps running when its window is closed.
+
 ## [0.3.0] - 2026-12-23
 
 - Search inside conversations: the Sessions search and ⌘K also look through what you and Claude wrote, show the

@@ -202,6 +202,7 @@ public struct MenuBarPanel: View {
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(MenuBarInk.text.opacity(0.07)))
             Spacer(minLength: 8)
+            MenuBarIconButton(symbol: "rectangle.stack", name: "Running sessions") { model.showSessionPanel() }
             MenuBarIconButton(symbol: "macwindow", name: "Open \(Brand.productName)", run: showWindow)
             MenuBarIconButton(symbol: "gearshape", name: "Settings", chosen: mode == .settings) {
                 page = Self.overview

@@ -13,6 +13,7 @@ struct ClaudeAccountsApp: App {
         let model = AppModel(dependencies: .live(updates: AppUpdater.shared.updates))
         _model = State(initialValue: model)
         model.whenPresenceChanges { DockIcon.update() }
+        Task { model.startSessionPanel() }
         // With no window nothing else would start the reading and the watch.
         if quiet { Task { await model.startWithoutWindow() } }
     }
@@ -93,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !(AppPresence.current.hasMenuBarItem || LimitAlertPreference.isOn || AutomaticBackupPreference.isOn)
+        !(AppPresence.current.hasMenuBarItem || LimitAlertPreference.isOn || AutomaticBackupPreference.isOn
+            || PanelShortcut.current != .off)
     }
 }

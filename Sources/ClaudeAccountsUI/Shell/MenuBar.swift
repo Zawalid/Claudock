@@ -29,8 +29,11 @@ public struct MenuBarLabel: View {
         let _ = MainWindow.opener = { [openWindow] in openWindow(id: "main") }
         let gauges = model.menuBarGauges
         let limit = model.menuBarShowsLimit
-        Image(nsImage: MenuBarSpark.image(atLimit: limit, numbers: model.menuBarNumbers, look: model.workspace.settings.menuBar))
-            .accessibilityLabel(spoken(gauges, limit: limit))
+        let waiting = model.live.waiting
+        Image(nsImage: MenuBarSpark.image(
+            atLimit: limit, numbers: model.menuBarNumbers, look: model.workspace.settings.menuBar, waiting: waiting
+        ))
+        .accessibilityLabel(spoken(gauges, limit: limit) + (waiting > 0 ? ", \(waiting) waiting for you" : ""))
     }
 
     private func spoken(_ gauges: [MenuBarGauge], limit: Bool) -> String {
@@ -42,24 +45,38 @@ public struct MenuBarLabel: View {
 /// The app icon's spark, drawn flat for the menu bar. The shape and its proportions are those of
 /// `scripts/render-app-icon.py`: eight rods, long and short in turn, the upper right one pulled out of its seat.
 enum MenuBarSpark {
-    /// The spark, and beside it the limits of one account, written the way the look says.
-    static func image(atLimit: Bool, numbers: AppModel.MenuBarNumbers? = nil, look: MenuBarLook = MenuBarLook()) -> NSImage {
-        // A template image is recoloured by the menu bar; a red ray needs everything else to pick its own colour.
-        let ink: NSColor = atLimit ? .labelColor : .black
+    /// The orange of a session that waits for you, on a dark or a light menu bar.
+    private static let waitingInk = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? Shade(hex: 0xFFA04D).nsColor : Shade(hex: 0xB35700).nsColor
+    }
+
+    /// The spark, how many sessions wait for you, and the limits of one account written the way the look says.
+    static func image(
+        atLimit: Bool, numbers: AppModel.MenuBarNumbers? = nil, look: MenuBarLook = MenuBarLook(), waiting: Int = 0
+    ) -> NSImage {
+        // A template image is recoloured by the menu bar; a red ray or an orange count needs the rest to pick its own colour.
+        let coloured = atLimit || waiting > 0
+        let ink: NSColor = coloured ? .labelColor : .black
         let limits: [(name: String, value: Int?)] = numbers.map { numbers in
             let all = [(MenuBarLook.Limits.five, "5h", numbers.five), (.week, "wk", numbers.week)]
             return all.filter { look.limits == .both || look.limits == $0.0 }
                 .map { ($0.1, $0.2.map { look.countsLeft ? max(0, 100 - $0) : $0 }) }
         } ?? []
         let beside = beside(limits, style: look.style, ink: ink)
-        let width = 18 + (beside.width > 0 ? 4 + ceil(beside.width) : 0)
+        let count = waiting > 0 ? NSAttributedString(
+            string: "\(waiting)",
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold), .foregroundColor: waitingInk]
+        ) : nil
+        let counted: CGFloat = count.map { 3 + ceil($0.size().width) } ?? 0
+        let width = 18 + counted + (beside.width > 0 ? 4 + ceil(beside.width) : 0)
 
         let image = NSImage(size: NSSize(width: width, height: 18), flipped: false) { _ in
             spark(ink: ink, atLimit: atLimit)
-            beside.draw(22, width)
+            if let count { count.draw(at: NSPoint(x: 21, y: (18 - count.size().height) / 2)) }
+            beside.draw(22 + counted, width)
             return true
         }
-        image.isTemplate = !atLimit
+        image.isTemplate = !coloured
         return image
     }
 

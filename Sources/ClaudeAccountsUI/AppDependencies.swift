@@ -51,6 +51,8 @@ public struct AppDependencies: Sendable {
     public var desktop: DesktopLinker
     /// The update checks. Only the real app passes one.
     public var updates: AppUpdates
+    /// Asks about running Claude Code processes, for the session panel.
+    public var processes: any ProcessInspector = SystemProcessInspector()
 
     public init(
         context: RunnerContext,

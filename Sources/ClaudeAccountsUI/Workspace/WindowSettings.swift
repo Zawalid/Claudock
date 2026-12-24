@@ -45,6 +45,16 @@ final class WindowSettings {
         }
     }
     @ObservationIgnored var presenceChanged: (() -> Void)?
+    /// The keys that open the session panel from anywhere.
+    var panelShortcut = PanelShortcut.current {
+        didSet {
+            UserDefaults.standard.set(panelShortcut.rawValue, forKey: PanelShortcut.key)
+            shortcutChanged?(panelShortcut)
+        }
+    }
+    /// Why the shortcut could not be set up.
+    var shortcutProblem: String?
+    @ObservationIgnored var shortcutChanged: ((PanelShortcut) -> Void)?
     /// A notification when an account is nearly full and when it has room again. Off until the user allows it.
     var limitAlerts: Bool = LimitAlertPreference.isOn {
         didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
@@ -132,5 +142,6 @@ final class WindowSettings {
         sessionsIn = .app
         menuBarNumbers = ""
         menuBar = MenuBarLook()
+        panelShortcut = .optionCommandK
     }
 }

@@ -27,6 +27,7 @@ brew install --cask zawalid/claudock/claudock
 - **Accounts:** adds, renames and removes accounts, each with its own desktop app, data folder, Claude Code folder and command. Skills, agents, commands and instructions can be shared between them or kept apart.
 - **Conversations and projects:** one list across accounts, with the transcript, and Resume in the desktop app or Terminal. The search also looks through what you and Claude wrote, shows the sentences, and opens the conversation at that spot.
 - **Limits:** the 5 hour and weekly percentages of every account, in the window, in the menu bar and as optional notifications, with an estimate of which conversations used them.
+- **Running sessions:** a panel on ⌥⌘K, from any app, with what each session is doing and which one is waiting for you.
 - **Library:** skills, agents, plugins, MCP servers and instructions in one place, and which of them your conversations never use.
 - **Safety:** backups before every change, undo, optional daily backups, and a health page. You choose how long Claude Code keeps Terminal conversations, which it deletes after 30 days unless told otherwise.
 
@@ -57,6 +58,10 @@ The menu bar item is the Claudock spark, with one ray red while an account is at
 Settings, General chooses where Claudock shows: the menu bar, the Dock, or both (the default). With the menu bar only, it opens with no window and no Dock icon, and the icon shows while a window is open. Together with Start at login it is simply there.
 
 Limit alerts (Settings, Notifications, off by default) send a macOS notification when an account's 5 hour or weekly window reaches 90% and when a full one has room again. They come from the same readings, so they arrive only while Claudock is running and as late as those readings are. Starting the app announces nothing about what was already so, and a full window is only called back when a number shows it or its known end has passed.
+
+## Session panel
+
+Press ⌥⌘K in any app to see the Claude Code sessions that are running, in every account: which one wants your permission or asks a question, what the others are doing and how far along their steps are, and which have finished. Type to search them and your older conversations, press Return to jump to one, or ⌘K for the rest (open it in Terminal, read the transcript, continue it in another account, start a new session in its folder, copy the resume command). The menu bar shows how many are waiting for you. Settings changes the shortcut or turns it off; with it on, Claudock keeps running when its window is closed. It reads the small status file Claude Code keeps for each running session and the end of that conversation, and reading changes nothing. claude.ai chats are not on the Mac, so they are not listed.
 
 ## Opening conversations and projects
 

@@ -1,0 +1,181 @@
+import Foundation
+import Testing
+import ClaudeAccountsCore
+@testable import ClaudeAccountsUI
+
+private struct FakeProcesses: ProcessInspector {
+    var all: [ProcessFacts]
+    func facts(of pid: Int32) -> ProcessFacts? { all.first { $0.pid == pid } }
+    func children(of pid: Int32) -> [ProcessFacts] { all.filter { $0.parent == pid } }
+}
+
+private let started = Date(timeIntervalSince1970: 1_800_000_000 - 600)
+private let ask = "11111111-2222-3333-4444-555555555555"
+private let work = "22222222-2222-3333-4444-555555555555"
+
+private func process(_ pid: Int32, parent: Int32 = 1, _ executable: String, _ arguments: [String] = [], terminal: String? = nil) -> ProcessFacts {
+    ProcessFacts(pid: pid, parent: parent, executable: executable, arguments: [executable] + arguments, started: started, terminal: terminal)
+}
+
+/// Two made-up running sessions in a box: one in Beta's desktop app that wants permission, one busy in a terminal.
+@MainActor
+private struct Panel {
+    let box: UIBox
+    let app: AppModel
+    let state: SessionPanelModel
+    let sent: Sent
+
+    final class Sent: @unchecked Sendable {
+        var links: [URL] = []
+        var activated: [Int32] = []
+        var closed = 0
+    }
+
+    init() async throws {
+        let box = try UIBox()
+        _ = try box.writeCLIFolders()
+        let config = box.home.appendingPathComponent(".claude", isDirectory: true)
+        try Self.record(50, ask, in: config, cwd: box.home.path, status: "waiting", waitingFor: "permission prompt", ago: 300)
+        try Self.record(60, work, in: config, cwd: box.home.path, status: "busy", ago: 60)
+        try Self.transcript(ask, in: config, [
+            ["type": "custom-title", "customTitle": "Fix the cart total"],
+            ["type": "assistant", "message": ["id": "m", "content": [["type": "tool_use", "id": "t", "name": "Bash", "input": ["command": "git push"]]]]],
+        ])
+
+        let lister = ProbeLister()
+        lister.set([box.processLine(for: box.beta, pid: 9)])
+        var deps = box.dependencies(lister: lister, sleep: { _ in await Task.yield() })
+        deps.processes = FakeProcesses(all: [
+            process(9, "/Applications/Claude.app/Contents/MacOS/Claude", ["--user-data-dir=\(box.beta.dataDir)"]),
+            process(50, parent: 9, "/x/claude.app/Contents/MacOS/claude"),
+            process(7, "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+            process(60, parent: 7, "/usr/local/bin/claude", terminal: "/dev/ttys001"),
+        ])
+        let sent = Sent()
+        deps.desktop = DesktopLinker(
+            installed: { _ in true },
+            openOnly: { link, _ in sent.links.append(link) },
+            send: { link, _ in sent.links.append(link) },
+            isReady: { _ in true },
+            activate: { sent.activated.append($0) }
+        )
+        let app = AppModel(dependencies: deps)
+        await app.refresh()
+        await app.live.read()
+        let state = SessionPanelModel(app: app)
+        state.dismiss = { sent.closed += 1 }
+        state.opened()
+        self.box = box
+        self.app = app
+        self.state = state
+        self.sent = sent
+    }
+
+    static func record(
+        _ pid: Int, _ session: String, in config: URL, cwd: String, status: String, waitingFor: String? = nil, ago: TimeInterval
+    ) throws {
+        let folder = config.appendingPathComponent("sessions", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var object: [String: Any] = [
+            "pid": pid, "sessionId": session, "cwd": cwd, "status": status,
+            "startedAt": Int(started.timeIntervalSince1970 * 1000), "statusUpdatedAt": Int((1_800_000_000 - ago) * 1000),
+        ]
+        if let waitingFor { object["waitingFor"] = waitingFor }
+        try JSONSerialization.data(withJSONObject: object).write(to: folder.appendingPathComponent("\(pid).json"))
+    }
+
+    static func transcript(_ session: String, in config: URL, _ lines: [[String: Any]]) throws {
+        let folder = config.appendingPathComponent("projects/-tmp-shop", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let text = try lines.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
+        try Data((text + "\n").utf8).write(to: folder.appendingPathComponent("\(session).jsonl"))
+    }
+}
+
+@MainActor
+@Suite struct SessionPanelModelTests {
+    @Test func readsWhatIsRunningAndSelectsWhatWaits() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        #expect(panel.app.live.sessions.count == 2)
+        #expect(panel.app.live.waiting == 1)
+        #expect(panel.state.panel.order.map(\.id) == [ask, work])
+        #expect(panel.state.selected?.title == "Fix the cart total")
+        #expect(panel.state.selected?.accountId == "beta")
+        #expect(panel.state.selected?.line == "git push")
+    }
+
+    @Test func returnOpensTheSessionInTheAppThatRunsIt() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        #expect(panel.state.handle(.run))
+        await panel.app.desktopLinkTask?.value
+        #expect(panel.sent.closed == 1)
+        #expect(panel.sent.links.map(\.absoluteString) == ["claude://resume?session=\(ask)"])
+    }
+
+    @Test func returnOnATerminalSessionBringsItsTerminalForward() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.down)
+        #expect(panel.state.items.first?.label == "Show in Terminal")
+        _ = panel.state.handle(.run)
+        #expect(panel.sent.activated == [7])
+        #expect(panel.sent.links.isEmpty)
+    }
+
+    @Test func aBusySessionIsNotStartedASecondTime() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.terminal)
+        #expect(panel.state.message?.contains("busy") == true)
+        #expect(panel.sent.closed == 0)
+        let other = panel.state.items.first { $0.action == .continueElsewhere }
+        #expect(other?.blocked?.contains("busy") == true)
+    }
+
+    @Test func escapeStepsBack() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        panel.state.query = "cart"
+        _ = panel.state.handle(.actions)
+        #expect(panel.state.menu == .actions)
+        _ = panel.state.handle(.back)
+        #expect(panel.state.menu == nil)
+        _ = panel.state.handle(.back)
+        #expect(panel.state.query.isEmpty)
+        #expect(panel.sent.closed == 0)
+        _ = panel.state.handle(.back)
+        #expect(panel.sent.closed == 1)
+    }
+
+    @Test func theMenuRunsWhatItsFieldFinds() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.actions)
+        panel.state.menuQuery = "copy"
+        #expect(panel.state.choices.map(\.action) == [.copy])
+    }
+
+    @Test func anAccountCanBeChosen() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.accounts)
+        #expect(panel.state.menu == .accounts)
+        // All accounts, Alpha, Beta.
+        _ = panel.state.handle(.down)
+        _ = panel.state.handle(.down)
+        _ = panel.state.handle(.run)
+        #expect(panel.state.panel.account == "beta")
+        #expect(panel.state.panel.order.map(\.id) == [ask])
+    }
+
+    @Test func aNumberOpensThatRow() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.jump(2))
+        #expect(panel.sent.activated == [7])
+        _ = panel.state.handle(.jump(9))
+        #expect(panel.sent.activated == [7])
+    }
+}
