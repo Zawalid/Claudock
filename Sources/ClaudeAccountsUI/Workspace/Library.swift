@@ -26,6 +26,8 @@ struct LibraryItem: Identifiable, Hashable, Sendable {
     /// Skills: when the folder appeared, and the name written in its file, which may differ from the folder's.
     var added: Date?
     var writtenName = ""
+    /// Skills: the page it was added from, when it was added from one.
+    var source: String?
     /// Agents and commands: the tools it may use, "All tools" or a comma list.
     var tools = "All tools"
     var model = "Inherit"

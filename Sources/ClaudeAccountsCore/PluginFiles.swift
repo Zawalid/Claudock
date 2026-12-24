@@ -54,9 +54,11 @@ public struct KnownMarketplaceInfo: Equatable, Sendable {
     public var lastUpdated: Date?
     /// Where the marketplace was cloned, when it is on disk.
     public var location: String?
+    /// The branch or tag it was added at, when it was not the default one.
+    public var ref: String?
 
-    public init(name: String, source: String, lastUpdated: Date? = nil, location: String? = nil) {
-        self.name = name; self.source = source; self.lastUpdated = lastUpdated; self.location = location
+    public init(name: String, source: String, lastUpdated: Date? = nil, location: String? = nil, ref: String? = nil) {
+        self.name = name; self.source = source; self.lastUpdated = lastUpdated; self.location = location; self.ref = ref
     }
 }
 
@@ -219,7 +221,9 @@ public func readAccountPlugins(for account: AccountCopy, home: URL) -> AccountPl
                 let guess = plugins.appendingPathComponent("marketplaces/\(name)").path
                 if FileManager.default.fileExists(atPath: guess) { location = guess }
             }
-            result.marketplaces.append(KnownMarketplaceInfo(name: name, source: address, lastUpdated: isoDate(entry["lastUpdated"]), location: location))
+            result.marketplaces.append(KnownMarketplaceInfo(
+                name: name, source: address, lastUpdated: isoDate(entry["lastUpdated"]), location: location, ref: source?["ref"] as? String
+            ))
         }
     }
     return result

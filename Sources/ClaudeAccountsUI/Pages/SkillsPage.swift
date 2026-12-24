@@ -29,6 +29,7 @@ struct SkillsPage: View {
         let shared = lib.skills.filter { !ctx.sharers($0.has).isEmpty }.count
         LibraryFrame {
             PageHead("Skills", subtitle: "\(Words.plural(lib.skills.count, "skill")) across \(Words.plural(ctx.accounts.count, "account")), \(shared) of them shared with Main.") {
+                Button { ctx.model.presentAddFromGitHub() } label: { IconLabel("Add from GitHub", symbol: "link") }.buttonStyle(.line)
                 Button { ctx.presentImportSkill() } label: { IconLabel("Import skill", symbol: "square.and.arrow.down") }.buttonStyle(.line)
                 Button { ctx.presentNewSkill() } label: { IconLabel("New skill", symbol: "plus") }.buttonStyle(.keySmall)
             }
@@ -206,6 +207,7 @@ struct SkillsPage: View {
                 }
                 PanelTitle("Use")
                 KeyValue(key: "Last updated", value: skill.updated)
+                if let source = skill.source { KeyValue(key: "From", value: source) }
                 FlowLayout(spacing: 6) {
                     Menu {
                         let missing = ctx.accounts.map(\.id).filter { skill.has[$0] == nil }

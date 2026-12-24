@@ -324,6 +324,23 @@ final class LibraryFilesModel {
         if store.skills.contains(where: { $0.id == name }) { store.selectedSkill = name }
     }
 
+    /// Copies what was found in a repository into each account's skills. True when all of it was added.
+    func addFromRepository(_ items: [RepoItem], from page: String, to accountIDs: [String]) async -> Bool {
+        let targets = accountIDs.compactMap(copy)
+        guard !items.isEmpty, !targets.isEmpty else { return false }
+        let pairs = targets.flatMap { target in items.map { (target: target, item: $0) } }
+        let what = items.count == 1 ? items[0].name : "\(items.count) \(items[0].kind == .skill ? "skills" : "plugins")"
+        let added = await run(Job(owner: "Adding \(what)", backup: true)) { session, context in
+            guard let session else { return "Nothing was changed." }
+            let failed = try Self.each(pairs, name: { "\($0.item.name) on \($0.target.label)" }) {
+                _ = try addRepositoryItem($0.item, from: page, into: $0.target, backup: session, home: context.home)
+            }
+            return "Added \(what) to \(targets.map(\.label).joined(separator: ", "))" + failed
+        }
+        if added, items.count == 1, store.skills.contains(where: { $0.id == items[0].name }) { store.selectedSkill = items[0].name }
+        return added
+    }
+
     /// Copies an agent or command next to the original, as `<name>-copy`, on every account that has its own.
     func duplicate(_ item: LibraryItem) async {
         guard item.kind != .skill else { return }

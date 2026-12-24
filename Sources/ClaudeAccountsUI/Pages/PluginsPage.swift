@@ -28,6 +28,7 @@ struct PluginsPage: View {
                 "Plugins",
                 subtitle: "\(installed.count) installed\(updateText(updates.count)). \(market.count) more to discover in \(Words.plural(lib.markets.count, "marketplace"))."
             ) {
+                Button { model.presentAddFromGitHub() } label: { IconLabel("Add from GitHub", symbol: "link") }.buttonStyle(.line)
                 if updates.isEmpty {
                     Button("Refresh marketplaces") {
                         let ids = ctx.accounts.map(\.id).filter { id in lib.markets.contains { $0.accounts.contains(id) } }

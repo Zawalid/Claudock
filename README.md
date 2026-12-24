@@ -38,14 +38,14 @@ Claudock works on the files Claude keeps, so it is worth knowing which:
 - the data folders of your accounts under `~/Library/Application Support`, and the Claude Code folders (`~/.claude` and one per extra account)
 - a small launcher app per extra account in `~/Applications`
 - `~/.zshrc`, only the block of account commands, when you ask for it
-- each account's Claude Code `settings.json`, only when you switch a skill or plugin or change how long conversations are kept
+- each account's Claude Code `settings.json`, only when you switch a skill or plugin, add a plugin from GitHub or change how long conversations are kept
 - its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings, backups of what it changed, and under `cache/` what it last read from your conversations (their first line, counts and token numbers, readable only by you; delete it at any time)
 
 It refuses to write into an account that is open, backs up what it replaces, and moves what it removes to the Trash. Still, this is young software: use Back up now before your first changes.
 
 ## Privacy
 
-Claudock signs in to nothing and sends nothing anywhere. It reads what the Claude apps already saved on your Mac. The one time it goes on the network is to look for a newer version on GitHub, and only when you press Check now or turn on the daily check in Settings.
+Claudock signs in to nothing and sends nothing anywhere. It reads what the Claude apps already saved on your Mac. It goes on the network only when you ask: to look for a newer version on GitHub (Check now, or the daily check in Settings), and to download a public repository when you use Add from GitHub.
 
 ## When an account runs out
 
@@ -66,6 +66,12 @@ Limit alerts (Settings, Notifications, off by default) send a macOS notification
 ## Session panel
 
 Press ⌥⌘K in any app to see the Claude Code sessions that are running, in every account: which one wants your permission or asks a question, what the others are doing and how far along their steps are, and which have finished. Type to search them and your older conversations, press Return to jump to one, or ⌘K for the rest (open it in Terminal, read the transcript, continue it in another account, start a new session in its folder, copy the resume command). The menu bar shows how many are waiting for you. In Settings, under Keyboard, you can press any keys you like for it or turn it off, and Appearance can hide the waiting count; with a shortcut set, Claudock keeps running when its window is closed. It reads the small status file Claude Code keeps for each running session and the end of that conversation, and reading changes nothing. claude.ai chats are not on the Mac, so they are not listed.
+
+## Add from GitHub
+
+Paste a link to a public repository, a folder in it, or the `/plugin marketplace add` line from its README, on the Skills or Plugins page or from ⌘K. Claudock downloads a copy, runs nothing in it, and lists the marketplace plugins, the plugin or the skills it holds, with what each one runs written out: hooks, MCP and language servers, monitors, programs, `!` commands and pre-allowed tools. It shows this and does not judge it, so read it before you add something from someone you do not know.
+
+Marketplace plugins are installed by Claude Code itself (`claude plugin marketplace add` and `claude plugin install`, once per account), and each command and its answer is shown. Claude Code fetches the repository for itself, so before installing, Claudock reads that copy too and installs nothing if what it would run is not what you were shown. Skills, and a plugin that comes without a marketplace, are copied into the account's `skills` folder, can be undone, and remember the page they came from. A name that is already there is never replaced, and read only mode blocks all of it. Private repositories, and repositories that hold only agents or commands, are not handled.
 
 ## Opening conversations and projects
 

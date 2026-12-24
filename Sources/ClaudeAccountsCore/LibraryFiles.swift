@@ -162,6 +162,8 @@ public struct LibrarySkillFile: Equatable, Sendable {
     public var isLink: Bool
     /// The link leads nowhere.
     public var isBroken: Bool
+    /// The page it was added from, when it was added from one.
+    public var addedFrom: String? = nil
 }
 
 extension LibrarySkillFile {
@@ -302,7 +304,7 @@ private func readSkills(in folder: String) -> [LibrarySkillFile] {
         let description = parseFrontMatter(content)["description"] ?? ""
         return LibrarySkillFile(
             name: name, description: description, text: String(content.prefix(65_536)), modified: file.flatMap(modified) ?? modified(path),
-            path: path, isLink: link, isBroken: false
+            path: path, isLink: link, isBroken: false, addedFrom: skillSource(at: path)
         ).added(at: (try? fm.attributesOfItem(atPath: path))?[.creationDate] as? Date)
     }
 }
@@ -398,7 +400,7 @@ public func newCommandText(name: String, description: String) -> String {
     return "---\ndescription: \(line.isEmpty ? "Describe what this command does." : line)\n---\n\nWrite what Claude should do when you type /\(name).\n"
 }
 
-private func library(_ copy: AccountCopy, home: URL) throws -> String {
+func library(_ copy: AccountCopy, home: URL) throws -> String {
     guard let dir = copy.cliConfigDir, !dir.isEmpty else {
         if copy.isDefault { return home.appendingPathComponent(".claude", isDirectory: true).path }
         throw LibraryError.noCLIFolder

@@ -60,6 +60,7 @@ enum RealLibrary {
             item.paths = paths
             item.body = source.text
             item.added = source.added
+            item.source = source.addedFrom
             item.writtenName = parseFrontMatter(source.text)["name"] ?? ""
             item.updated = Self.day(source.modified, now: now)
             out.skills.append(item)

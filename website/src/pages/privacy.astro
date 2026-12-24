@@ -27,15 +27,15 @@ import { links } from '../data/site';
       <li>The data folders of your accounts under <code>~/Library/Application Support</code>, and the Claude Code folders.</li>
       <li>A small launcher app per extra account in <code>~/Applications</code>.</li>
       <li>The block of account commands in <code>~/.zshrc</code>, only when you ask.</li>
-      <li>Claude Code's <code>settings.json</code>, only when you switch a skill or plugin or change how long conversations are kept.</li>
+      <li>Claude Code's <code>settings.json</code>, only when you switch a skill or plugin, add a plugin from GitHub or change how long conversations are kept.</li>
       <li>Its own folder, <code>~/Library/Application Support/ClaudeAccounts</code>.</li>
     </ul>
     <p>It will not write into an account that is open, backs up what it replaces and moves what it removes to the Trash.</p>
 
     <h2>The network</h2>
     <p>
-      Claudock goes on the network only to look for a newer version on GitHub, and only when you press Check now or turn on
-      the daily check. Opening a conversation or checking an MCP server in Terminal runs Claude's own tools, which talk to
+      Claudock goes on the network only when you ask: to look for a newer version on GitHub, when you press Check now or
+      turn on the daily check, and to download a public repository when you use Add from GitHub. Opening a conversation or checking an MCP server in Terminal runs Claude's own tools, which talk to
       Anthropic as they always do.
     </p>
 

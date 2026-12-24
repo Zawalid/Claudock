@@ -53,6 +53,8 @@ public struct AppDependencies: Sendable {
     public var updates: AppUpdates
     /// Asks about running Claude Code processes, for the session panel.
     public var processes: any ProcessInspector = SystemProcessInspector()
+    /// Downloads from GitHub and runs `claude` for "Add from GitHub". Only the real app passes `.system`.
+    public var github: GitHubTools = .none
 
     public init(
         context: RunnerContext,
@@ -105,10 +107,12 @@ public struct AppDependencies: Sendable {
         if context.legacyCopies == nil {
             context.legacyCopies = defaultLegacyCopies(home: context.home)
         }
-        return AppDependencies(
+        var dependencies = AppDependencies(
             context: context, notifier: .system, desktop: .system, updates: updates,
             quitApplication: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false }
         )
+        dependencies.github = .system
+        return dependencies
     }
 
     /// `~/Personal/Projects/ClaudeAccounts/copies.json`, where the old scripts keep their list.

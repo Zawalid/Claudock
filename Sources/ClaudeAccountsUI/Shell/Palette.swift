@@ -52,6 +52,7 @@ struct PaletteView: View {
         }
         if !model.legacyImportPending {
             out.append(Item(id: "x-add", group: "Actions", title: "Add an account", hint: nil, symbol: "plus", accountId: nil) { model.presentAddAccount() })
+            out.append(Item(id: "x-github", group: "Actions", title: "Add from GitHub", hint: "A skill or a plugin", symbol: "link", accountId: nil) { model.presentAddFromGitHub() })
         }
         for session in model.workspace.sessions.sessions.sorted(by: { $0.minutesAgo < $1.minutesAgo }) {
             out.append(Item(

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Add from GitHub (Skills, Plugins and ⌘K): paste a link to a public repository, see the skills and plugins in it and
+  what each one runs, then add the ones you tick to the accounts you tick. Plugins of a marketplace are installed by
+  Claude Code, with each command and its answer shown. Skills are copied, can be undone, and remember where they came
+  from. A name that is already there is never replaced.
+- Fixed: a name with unusual characters in it could get out of its quotes in a command run in Terminal.
 - A session panel on ⌥⌘K, from any app: every running Claude Code session in one list across accounts, the ones
   waiting for you first, then what the others are doing and how far along they are, then the ones that finished.
   Search it (older conversations too), press Return to jump to a session, ⌘K for more. The menu bar shows how many

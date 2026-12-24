@@ -103,7 +103,8 @@ struct PageHead<Actions: View>: View {
                 }
             }
             Spacer(minLength: 12)
-            HStack(spacing: 8) { actions }.padding(.top, 2)
+            // The buttons keep their words; a narrow window wraps the subtitle instead.
+            HStack(spacing: 8) { actions }.fixedSize().padding(.top, 2)
         }
     }
 }
