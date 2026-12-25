@@ -76,7 +76,9 @@ private enum ClaudeElements {
     @concurrent
     static func write(_ text: String, _ pid: Int32, _ records: Set<String>) async {
         guard let only = box(pid, records) else { return }
-        _ = AXUIElementSetAttributeValue(only.box, "AXValue" as CFString, text as CFString)
+        // Emptied first, then written: the order the send was tried with.
+        _ = AXUIElementSetAttributeValue(only.box, "AXValue" as CFString, "" as CFString)
+        if !text.isEmpty { _ = AXUIElementSetAttributeValue(only.box, "AXValue" as CFString, text as CFString) }
     }
 
     @concurrent

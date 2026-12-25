@@ -124,9 +124,8 @@ private struct PanelSearchRow: View {
         }
         .padding(.leading, 19).padding(.trailing, 14).padding(.top, 2)
         .frame(height: 62)
-        // Not when the panel comes back on the reply box.
-        .onAppear { if !state.replying { focused = true } }
-        .onChange(of: state.openings) { if !state.replying { focused = true } }
+        .onAppear { focused = true }
+        .onChange(of: state.openings) { focused = true }
         .onChange(of: state.menu) { _, menu in
             guard menu != .actions else { return }
             takeBack()
@@ -669,19 +668,24 @@ private struct PanelDetail: View {
 private struct PanelReplyBox: View {
     let state: SessionPanelModel
     @FocusState private var focused: Bool
+    @State private var cursor: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(
-                    "Reply to this session", text: Binding(get: { state.draft }, set: { state.draft = $0 }),
-                    prompt: Text("Reply to this session").foregroundStyle(PanelInk.faint), axis: .vertical
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .lineLimit(1...5)
-                .tint(Tone.accent)
-                .focused($focused)
+                TextField("", text: Binding(get: { state.draft }, set: { state.draft = $0 }), selection: $cursor, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel("Reply to this session")
+                    // Drawn here: a field that grows downwards shows its own hint as bright as real words.
+                    .overlay(alignment: .leading) {
+                        if state.draft.isEmpty {
+                            Text("Reply to this session").foregroundStyle(PanelInk.faint).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .font(.system(size: 13))
+                    .lineLimit(1...5)
+                    .tint(Tone.accent)
+                    .focused($focused)
                 if !state.replying, state.draft.isEmpty { PanelKeycaps(keys: ["⇥"]) }
             }
             .padding(.leading, 12).padding(.trailing, 7).padding(.vertical, 9)
@@ -705,7 +709,11 @@ private struct PanelReplyBox: View {
         // It only ever claims the keyboard. Leaving is the search field taking it back; dropping it here as well
         // could land after that and leave the keyboard nowhere.
         .onChange(of: state.replying) { _, replying in if replying { focused = true } }
-        .onChange(of: focused) { _, focused in state.replying = focused }
+        .onChange(of: focused) { _, focused in
+            state.replying = focused
+            // A field that takes the keyboard selects its words, and the next letter would replace them.
+            if focused { cursor = TextSelection(insertionPoint: state.draft.endIndex) }
+        }
     }
 }
 

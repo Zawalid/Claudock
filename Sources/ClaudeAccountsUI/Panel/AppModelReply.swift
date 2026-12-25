@@ -19,16 +19,18 @@ extension ReplyRefusal {
         case .noBox: return "Claude's message box was not found, so nothing was sent."
         case .sideBySide: return "Claude has two sessions side by side. Close one, then send again."
         case .draft: return "Claude already has words in that box. Send or clear them there first."
-        case .notTaken: return "Claude changed the text, so nothing was sent. Send it in Claude."
+        case .notTaken: return "Claude's box does not hold your message as you wrote it, so nothing was sent. Look there."
+        case .movedAway: return "Claude moved on before it could be sent. Your words may still be in that session's box."
         case .noSend: return "Claude's Send button was not found, so nothing was sent."
         case .notSent: return "Claude did not take it, so nothing was sent."
         }
     }
 }
 
-/// What opening the session had to say, kept for the reason shown when the window never shows it.
+/// Whether the session had to be opened, and what that had to say, kept for the reason shown when it never appears.
 @MainActor
 private final class OpenNote {
+    var opened = false
     var problem: String?
 }
 
@@ -62,7 +64,10 @@ extension AppModel {
             look: { await window.look(pid, records) },
             open: { [weak self] in
                 let problem = await self?.hand(link, to: pid, alone: alone, label: copy.label)
-                await MainActor.run { note.problem = problem }
+                await MainActor.run {
+                    note.opened = true
+                    note.problem = problem
+                }
             },
             write: { await window.write($0, pid, records) },
             press: { await window.press(pid, records) },
@@ -75,7 +80,7 @@ extension AppModel {
         )
         let outcome = await deliverReply(text, through: door)
         // Opening a session can bring Claude forward. The app that was in front goes back there.
-        if let front, front != pid, window.front() == pid { window.bringForward(front) }
+        if note.opened, let front, front != pid, window.front() == pid { window.bringForward(front) }
         switch outcome {
         case .sent: return .sent
         case .unconfirmed: return .unconfirmed

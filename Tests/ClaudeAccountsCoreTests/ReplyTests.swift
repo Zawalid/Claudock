@@ -13,6 +13,10 @@ private final class FakeWindow: @unchecked Sendable {
     var stops: [ReplyRefusal?] = []
     var takes = true
     var records = true
+    /// A busy session's file gains a queued line that is not this message.
+    var noise = false
+    /// The window goes to another session once something is written.
+    var leaves = false
     /// How long reading the window takes.
     var slow: Duration?
     private(set) var looks = 0
@@ -35,6 +39,7 @@ private final class FakeWindow: @unchecked Sendable {
             write: { text in
                 self.written.append(text)
                 self.screen.text = text.isEmpty ? "" : self.rewrites ?? text
+                if self.leaves { self.screen = ReplyScreen(shows: false) }
             },
             press: {
                 self.presses += 1
@@ -43,7 +48,7 @@ private final class FakeWindow: @unchecked Sendable {
                 self.has = self.records
             },
             check: { self.stops.isEmpty ? nil : self.stops.removeFirst() },
-            arrived: { self.has },
+            arrived: { self.has || self.noise },
             pause: { _ in await Task.yield() }
         )
     }
@@ -88,13 +93,22 @@ private final class FakeWindow: @unchecked Sendable {
         #expect(window.written.isEmpty)
     }
 
-    @Test func theBoxIsClearedWhenItDoesNotHoldTheMessageOrCannotSendIt() async {
+    @Test func wordsThatAreNotTheMessageAreLeftInTheBox() async {
+        // They may be Claude's rewording, or what was typed there at that moment: neither is emptied.
         let changed = FakeWindow()
         changed.rewrites = "something else"
         #expect(await deliverReply("hi", through: changed.door) == .refused(.notTaken))
-        #expect(changed.written == ["hi", ""])
+        #expect(changed.written == ["hi"])
         #expect(changed.presses == 0)
 
+        let gone = FakeWindow()
+        gone.leaves = true
+        #expect(await deliverReply("hi", through: gone.door) == .refused(.movedAway))
+        #expect(gone.written == ["hi"])
+        #expect(gone.presses == 0)
+    }
+
+    @Test func theMessageIsTakenBackOutWhenItCannotBeSent() async {
         let noButton = FakeWindow()
         noButton.screen.canSend = false
         #expect(await deliverReply("hi", through: noButton.door) == .refused(.noSend))
@@ -120,6 +134,14 @@ private final class FakeWindow: @unchecked Sendable {
         #expect(await deliverReply("hi", through: window.door) == .refused(.notSent))
         #expect(window.presses == 1)
         #expect(window.written == ["hi", ""])
+    }
+
+    @Test func anotherQueuedLineIsNotTakenForThisMessage() async {
+        let window = FakeWindow()
+        window.takes = false
+        window.noise = true
+        #expect(await deliverReply("hi", through: window.door) == .refused(.notSent))
+        #expect(window.presses == 1)
     }
 
     @Test func aMessageTheSessionNeverShowsIsUnconfirmedAndNotRetried() async {

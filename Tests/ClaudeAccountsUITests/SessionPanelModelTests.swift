@@ -338,6 +338,19 @@ private func replying(_ claude: FakeClaude) async throws -> Panel {
         #expect(claude.broughtForward == [500])
     }
 
+    @Test func goingToClaudeWhileItSendsIsNotUndone() async throws {
+        let claude = FakeClaude()
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        let write = claude.onPress
+        claude.onPress = { text in
+            claude.front = 9
+            write(text)
+        }
+        #expect(await panel.app.sendReply("hi", to: try session(panel, done)) == .sent)
+        #expect(claude.broughtForward.isEmpty)
+    }
+
     @Test func wordsAlreadyInClaudesBoxAreLeftThere() async throws {
         let claude = FakeClaude()
         claude.screen.text = "half a thought"
@@ -548,6 +561,11 @@ private final class After {
         return held
     }
 
+    /// Where the next letter goes: after the words, with none of them selected.
+    private func cursor(_ window: NSWindow) -> NSRange? {
+        (window.firstResponder as? NSTextView)?.selectedRange()
+    }
+
     private func window(_ state: SessionPanelModel) -> NSWindow {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: SessionPanelView(state: state))
@@ -567,12 +585,13 @@ private final class After {
         panel.state.handle(.reply)
         #expect(try await typing(window, until: "a reply") == "a reply")
         #expect(panel.state.replying)
+        #expect(cursor(window) == NSRange(location: 7, length: 0))
         panel.state.handle(.back)
         #expect(try await typing(window, until: "") == "")
     }
 
-    /// What the controller does after a reply that could not go: a new window, the session, then into the box.
-    @Test func aPanelBroughtBackForAFailedReplyIsInTheBox() async throws {
+    /// It can come back seconds later, while something else is being typed: a Return meant for that must not send.
+    @Test func aPanelThatComesBackLeavesTheKeyboardOnTheList() async throws {
         let panel = try await replying(FakeClaude())
         defer { panel.box.cleanup() }
         panel.state.select(done)
@@ -580,8 +599,8 @@ private final class After {
         panel.state.opened()
         let window = window(panel.state)
         panel.state.reveal(done)
-        panel.state.handle(.reply)
-        #expect(try await typing(window, until: "a reply") == "a reply")
-        #expect(panel.state.replying)
+        #expect(try await typing(window, until: "") == "")
+        #expect(!panel.state.replying)
+        #expect(panel.state.draft == "a reply")
     }
 }

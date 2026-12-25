@@ -20,7 +20,7 @@ public struct ReplyScreen: Equatable, Sendable {
 
 /// Why nothing was sent.
 public enum ReplyRefusal: Equatable, Sendable {
-    case empty, asking, gone, unreadable, notShown, noBox, sideBySide, draft, notTaken, noSend, notSent
+    case empty, asking, gone, unreadable, notShown, noBox, sideBySide, draft, notTaken, movedAway, noSend, notSent
 }
 
 public enum ReplyOutcome: Equatable, Sendable {
@@ -89,11 +89,11 @@ public func deliverReply(_ text: String, through door: ReplyDoor, patience: Dura
 
     await door.write(text)
     do { try await door.pause(.milliseconds(500)) } catch { return .refused(.notShown) }
-    guard let held = await door.look(), held.shows, held.boxes == 1 else { return .refused(.notShown) }
+    guard let held = await door.look(), held.shows, held.boxes == 1 else { return .refused(.movedAway) }
+    // Only words that are exactly the message are ever taken back out: anything else may have just been typed there.
+    guard replyLines(held.text) == lines else { return .refused(.notTaken) }
     var stop: ReplyRefusal?
-    if replyLines(held.text) != lines {
-        stop = .notTaken
-    } else if !held.canSend {
+    if !held.canSend {
         stop = .noSend
     } else {
         // Read again at the last moment: a session can start asking while its box is being filled.
@@ -107,7 +107,10 @@ public func deliverReply(_ text: String, through door: ReplyDoor, patience: Dura
 
     for _ in 0..<12 {
         do { try await door.pause(.milliseconds(500)) } catch { break }
-        if await door.arrived() { return .sent }
+        guard await door.arrived() else { continue }
+        // A busy session's file can gain a queued line that is not this one. Words still in the box were not taken.
+        if let now = await door.look(), now.shows, replyLines(now.text) == lines { continue }
+        return .sent
     }
     // Words still in the box were never sent. They are kept in the panel, so they are taken out of the app.
     if let still = await door.look(), still.shows, replyLines(still.text) == lines {

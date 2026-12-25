@@ -27,11 +27,8 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         state.dismiss = { [weak self] in self?.close() }
         state.acted = { [weak self] in self?.speak(since: self?.app.toast) }
         state.announce = { [weak self] text in self?.hud.show(text) }
-        state.reopen = { [weak self] id in
-            self?.show(on: id)
-            // Back where it was being written.
-            self?.state.handle(.reply)
-        }
+        // Not into the box: it can come back while something else is being typed, and a Return there would send.
+        state.reopen = { [weak self] id in self?.show(on: id) }
     }
 
     /// Puts the shortcut in place and starts counting the sessions that wait, for the menu bar.
