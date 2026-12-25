@@ -50,6 +50,31 @@ extension AppModel {
         )
     }
 
+    /// The account a new session starts in: the one the list is kept to, else the one with most of its limit left.
+    func panelNewAccount(filtered: String?) -> String {
+        if let filtered { return filtered }
+        let room = Dictionary(planCards.map { ($0.id, $0.room ?? -1) }, uniquingKeysWith: { first, _ in first })
+        let able = accounts.filter { newSessionBlockedReason($0.id) == nil }
+        return able.max { (room[$0.id] ?? -1) < (room[$1.id] ?? -1) }?.id ?? panelMainId
+    }
+
+    /// Starts a session with `task` as its first words, in the Claude app or Terminal as Settings says.
+    func startTask(_ task: String, folder: String?, account: String) {
+        guard opensSessionsInTerminal else {
+            newDesktopSession(in: account, folder: folder, prompt: task)
+            return
+        }
+        let command = shellCommand(for: account)
+        guard !command.isEmpty else {
+            notify("That account has no Terminal command, so nothing was opened.")
+            return
+        }
+        openInTerminal(
+            command: task.isEmpty ? command : "\(command) -- \(TerminalLauncher.quoteLine(task))",
+            directory: folder, named: self.command(for: account)
+        )
+    }
+
     private var panelMainId: String { (accounts.first(where: \.isDefault) ?? accounts.first)?.id ?? "" }
 
     /// The account a conversation could go on in: the one with the most left that can take it.
@@ -127,13 +152,7 @@ extension AppModel {
             ))
         }
 
-        let folder = session.folder
-        items.append(PanelActionItem(
-            action: .newSession, label: "New session in this folder", symbol: "plus", keys: ["⌘", "N"],
-            blocked: folder.isEmpty || !folderExists(folder) ? "Its folder is not on this Mac any more."
-                : opensSessionsInTerminal ? (command(for: account).isEmpty ? "That account has no Terminal command." : nil)
-                : desktopBlockedReason(in: account)
-        ))
+        items.append(PanelActionItem(action: .newSession, label: "New session", symbol: "plus", keys: ["⌘", "N"]))
         items.append(PanelActionItem(
             action: .copy, label: "Copy resume command", symbol: "doc.on.doc", keys: ["⌘", "⇧", "C"],
             blocked: resumeLine(for: work, in: account) == nil ? "There is no Terminal command that resumes this conversation." : nil
@@ -186,12 +205,9 @@ extension AppModel {
             } else {
                 resumePreferred(work, in: target.id)
             }
+        // The panel asks what, where and as whom first.
         case .newSession:
-            if opensSessionsInTerminal {
-                openInTerminal(command: shellCommand(for: account), directory: session.folder)
-            } else {
-                newDesktopSession(in: account, folder: session.folder)
-            }
+            break
         case .copy:
             var listed = work
             listed.account = account

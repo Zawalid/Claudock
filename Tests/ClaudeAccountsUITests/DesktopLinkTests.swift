@@ -143,3 +143,28 @@ import ClaudeAccountsCore
         #expect(model.desktopBlockedReason(in: "beta") == "The Claude desktop app is not in Applications.")
     }
 }
+
+@Suite struct NewSessionLinkTests {
+    @Test func theTaskGoesAsTheWordsToStartWith() {
+        #expect(ClaudeLink.newSession(folder: "/w/a b", prompt: "a+b & c?")?.absoluteString
+            == "claude://code/new?q=a%2Bb%20%26%20c%3F&folder=/w/a%20b")
+        #expect(ClaudeLink.newSession(folder: nil, prompt: "")?.absoluteString == "claude://code/new")
+    }
+
+    /// Terminal runs one line from a script: the task has to arrive as one word, whatever it holds.
+    @Test func theTaskReachesTheShellUnchanged() throws {
+        for task in ["it's $HOME `x` \"y\" \\ !z *", "two\nlines, 'quoted', and a back\\slash\\n", "- a dash\r\nand a return"] {
+            let quoted = TerminalLauncher.quoteLine(task)
+            #expect(!quoted.contains("\n") && !quoted.contains("\r"))
+            let shell = Process()
+            let out = Pipe()
+            shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            shell.arguments = ["-f", "-c", "printf '%s' \(quoted)"]
+            shell.standardOutput = out
+            try shell.run()
+            let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            shell.waitUntilExit()
+            #expect(said == task.replacingOccurrences(of: "\r\n", with: "\n"))
+        }
+    }
+}

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Start a session from the panel: ⌘N asks what Claude should do, in which folder and in which account, starting with
+  the account that has the most room. The Claude app opens with your words written in, for you to press Return;
+  Terminal starts on them straight away. Leave the words out for an empty session.
+- Session alerts, off until you turn them on in Settings, under Notifications: a notification when a session needs
+  you, and if you like when one finishes. Clicking it opens the panel on that session.
+- Pin a session to the top of the panel with ⌘⇧P, and unpin it the same way.
+- Two replies ready made: with an empty reply box, ⌘1 sends "Continue" and ⌘2 sends "Commit and push".
+- A finished session lists the files it edited since you last asked it something.
 - The session panel is no longer empty when nothing is running: under what runs, it lists the ten conversations you
   used most recently, so after a restart you can go straight back to one with Return.
 - Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press

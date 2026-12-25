@@ -198,6 +198,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         numbers?.cancel()
         // Letters still being composed belong to the input method.
         if (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        if state.composer != nil { return takeWhileComposing(event, flags) }
         if state.replying { return takeWhileReplying(event, flags) }
         guard !flags.contains(.control), !flags.contains(.option),
               let key = PanelKey.from(
@@ -206,6 +207,42 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
               )
         else { return false }
         return state.handle(key)
+    }
+
+    /// Writing a new session: Return starts it, the arrows choose the folder, the rest is typing.
+    private func takeWhileComposing(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
+        switch event.keyCode {
+        case 36, 76:
+            if flags.contains(.shift) || flags.contains(.option) {
+                (window?.firstResponder as? NSTextView)?.insertNewlineIgnoringFieldEditor(nil)
+                return true
+            }
+            return state.handle(.run)
+        case 53: return state.handle(.back)
+        case 126, 125:
+            // In words of more than one line the arrows move through them.
+            if state.menu == nil, state.task.contains("\n") { return false }
+            return state.handle(event.keyCode == 126 ? .up : .down)
+        case 48: return true
+        default:
+            if flags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "p" { return state.handle(.accounts) }
+            return editText(event, flags)
+        }
+    }
+
+    /// The editing keys: the panel takes the keyboard without bringing the app forward, so no menu has them.
+    private func editText(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
+        guard flags.contains(.command), let letter = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        let action: Selector
+        switch letter {
+        case "x": action = #selector(NSText.cut(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        case "a": action = #selector(NSText.selectAll(_:))
+        case "z": action = Selector((flags.contains(.shift) ? "redo:" : "undo:"))
+        default: return false
+        }
+        return window?.firstResponder?.tryToPerform(action, with: nil) ?? false
     }
 
     /// The reply box takes every key but the ones that send it or leave it.
@@ -221,28 +258,18 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         case 53: return state.handle(.back)
         case 48: return state.handle(.reply)
         default:
-            // The editing keys: the panel takes the keyboard without bringing the app forward, so no menu has them.
-            guard flags.contains(.command), let letter = event.charactersIgnoringModifiers?.lowercased() else { return false }
-            if case .jump(let number)? = PanelKey.from(keyCode: event.keyCode, characters: nil, command: true, shift: false) {
+            if flags.contains(.command),
+               case .jump(let number)? = PanelKey.from(keyCode: event.keyCode, characters: nil, command: true, shift: false) {
                 return state.handle(.jump(number))
             }
-            let action: Selector
-            switch letter {
-            case "x": action = #selector(NSText.cut(_:))
-            case "c": action = #selector(NSText.copy(_:))
-            case "v": action = #selector(NSText.paste(_:))
-            case "a": action = #selector(NSText.selectAll(_:))
-            case "z": action = Selector((flags.contains(.shift) ? "redo:" : "undo:"))
-            default: return false
-            }
-            return window?.firstResponder?.tryToPerform(action, with: nil) ?? false
+            return editText(event, flags)
         }
     }
 
     /// Numbers show only when Command is held on its own for a moment, not on the way to another shortcut.
     private func holding(_ command: Bool) {
         numbers?.cancel()
-        guard command, !state.replying else {
+        guard command, !state.replying, state.composer == nil else {
             state.showsNumbers = false
             return
         }

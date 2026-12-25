@@ -14,26 +14,30 @@ struct SessionPanelView: View {
         let now = state.app.now()
         let hues = state.panel.grouping == .project ? [:] : PanelInk.projects(state.projects)
         VStack(spacing: 0) {
-            PanelSearchRow(state: state)
-            HStack(spacing: 0) {
-                if state.panel.order.isEmpty {
-                    empty
-                } else {
-                    PanelList(state: state, hues: hues, now: now)
-                    Rectangle().fill(PanelInk.hair).frame(width: 1)
-                    if let session = state.selected {
-                        PanelDetail(state: state, session: session, hues: hues, now: now)
+            if let composer = state.composer {
+                PanelComposerView(state: state, composer: composer, hues: PanelInk.projects(state.projects))
+            } else {
+                PanelSearchRow(state: state)
+                HStack(spacing: 0) {
+                    if state.panel.order.isEmpty {
+                        empty
                     } else {
-                        Spacer()
+                        PanelList(state: state, hues: hues, now: now)
+                        Rectangle().fill(PanelInk.hair).frame(width: 1)
+                        if let session = state.selected {
+                            PanelDetail(state: state, session: session, hues: hues, now: now)
+                        } else {
+                            Spacer()
+                        }
                     }
                 }
+                .frame(height: Self.size.height - 62)
             }
-            .frame(height: Self.size.height - 62)
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .overlay(alignment: .bottomLeading) { PanelAccountsBar(state: state).padding(9) }
         .overlay(alignment: .bottomTrailing) {
-            if !state.panel.order.isEmpty { PanelActionBar(state: state).padding(9) }
+            if !state.panel.order.isEmpty || state.composer != nil { PanelActionBar(state: state).padding(9) }
         }
         .overlay(alignment: .bottom) { notice }
         .overlay { menus }
@@ -125,7 +129,8 @@ private struct PanelSearchRow: View {
         }
         .padding(.leading, 19).padding(.trailing, 14).padding(.top, 2)
         .frame(height: 62)
-        .onAppear { focused = true }
+        // Also when a new session is left: what was searched is still there.
+        .onAppear { takeBack() }
         .onChange(of: state.openings) { focused = true }
         .onChange(of: state.menu) { _, menu in
             guard menu != .actions else { return }
@@ -170,8 +175,18 @@ private struct PanelSearchRow: View {
     }
 
     private var filter: some View {
-        let account = state.panel.account.flatMap { state.app.account(id: $0) }
-        return Button { state.toggle(.accounts) } label: {
+        PanelAccountButton(state: state, account: state.panel.account.flatMap { state.app.account(id: $0) })
+    }
+}
+
+/// The account in use, opening the list of accounts.
+struct PanelAccountButton: View {
+    let state: SessionPanelModel
+    /// Nil for all accounts.
+    let account: AccountCopy?
+
+    var body: some View {
+        Button { state.toggle(.accounts) } label: {
             HStack(spacing: 7) {
                 if let account {
                     Circle().fill(AccountColor.resolve(for: account).color).frame(width: 6, height: 6)
@@ -811,7 +826,10 @@ private struct PanelActionBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if state.replying {
+            if state.composer != nil {
+                button("Start", keys: ["↵"], strong: true, lit: false) { state.start() }
+                button("Back to the list", keys: ["esc"], strong: false, lit: false) { state.closeComposer() }
+            } else if state.replying {
                 button("Send", keys: ["↵"], strong: true, lit: false) { state.sendReply() }
                     .opacity(state.draft.isEmpty ? 0.5 : 1)
                 button("Back to the list", keys: ["esc"], strong: false, lit: false) { state.replying = false }
@@ -944,7 +962,7 @@ private struct PanelAccountsMenu: View {
                         Image(systemName: "person.2").font(.system(size: 12))
                     }
                 } trailing: {
-                    if id == state.panel.account { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
+                    if id == state.composer?.account ?? state.panel.account { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
                 }
             }
         }

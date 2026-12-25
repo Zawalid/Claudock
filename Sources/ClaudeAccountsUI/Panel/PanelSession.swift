@@ -196,12 +196,18 @@ enum PanelText {
         }
     }
 
-    /// The name of the project a folder belongs to: its own name, or the repository's for a worktree inside it.
-    static func project(_ folder: String) -> String {
+    /// The folder a session was started for: the repository's for a worktree inside it.
+    static func root(_ folder: String) -> String {
         var path = folder
-        if path.contains("/scratch-workspaces/") { return "Scratch" }
         if let inside = path.range(of: "/.claude/worktrees/") { path = String(path[..<inside.lowerBound]) }
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
+    /// The name of the project a folder belongs to: its own name, or the repository's for a worktree inside it.
+    static func project(_ folder: String) -> String {
+        if folder.contains("/scratch-workspaces/") { return "Scratch" }
+        let path = root(folder)
         return path.isEmpty ? "No project" : (path as NSString).lastPathComponent
     }
 

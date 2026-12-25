@@ -2,6 +2,16 @@ import Foundation
 import Observation
 import ClaudeAccountsCore
 
+/// A session being started from the panel: where and as whom. What it is to do is the model's `task`.
+struct PanelComposer: Equatable {
+    /// The folders to choose from; none when no session has been anywhere yet.
+    var folders: [String]
+    var folder = 0
+    var account: String
+
+    var chosenFolder: String? { folders.indices.contains(folder) ? folders[folder] : nil }
+}
+
 /// The open panel: what is typed, which row is chosen, the menus, and what the keys do.
 @MainActor
 @Observable
@@ -36,6 +46,10 @@ final class SessionPanelModel {
     /// The reply on its way. One at a time: two would write over each other in Claude's box.
     @ObservationIgnored private(set) var delivery: Task<Void, Never>?
     private var sending = false
+    /// Set while a new session is being written.
+    private(set) var composer: PanelComposer?
+    /// What that session is to do, kept while the panel is away.
+    var task = ""
     /// Changes each time the panel opens, so the search field takes the keyboard again.
     private(set) var openings = 0
     /// The ends of older conversations that have been looked at.
@@ -70,6 +84,7 @@ final class SessionPanelModel {
         message = nil
         showsNumbers = false
         replying = false
+        composer = nil
         openings += 1
         looked = [:]
         arrange()
@@ -133,6 +148,11 @@ final class SessionPanelModel {
         if query.isEmpty { panel.follow(running, earlier: recent) } else { arrange() }
         lookAtSelected()
         for project in earlier.map(\.project) where !projects.contains(project) { projects.append(project) }
+        // A new session being written gets the folders that were not known yet, under the ones it has.
+        if let folders = composer?.folders {
+            let all = Self.projectFolders(preferred: nil, sessions: app.live.sessions + earlier) { app.folderExists($0) }
+            composer?.folders = Array((folders + all.filter { !folders.contains($0) }).prefix(12))
+        }
     }
 
     /// Chooses one conversation. One that ended too long ago to be listed is searched by its title.
@@ -297,7 +317,11 @@ final class SessionPanelModel {
     }
 
     /// Nil stands for all accounts.
-    var accountChoices: [String?] { [nil] + app.accounts.map(\.id) }
+    var accountChoices: [String?] {
+        let ids: [String?] = app.accounts.map(\.id)
+        // A new session is in one account.
+        return composer == nil ? [nil] + ids : ids
+    }
 
     func toggle(_ wanted: Menu) {
         message = nil
@@ -308,13 +332,18 @@ final class SessionPanelModel {
         }
         menu = wanted
         menuQuery = ""
-        menuIndex = wanted == .accounts ? accountChoices.firstIndex(of: panel.account) ?? 0 : 0
+        menuIndex = wanted == .accounts ? accountChoices.firstIndex(of: composer?.account ?? panel.account) ?? 0 : 0
     }
 
     func closeMenu() { menu = nil }
 
     func choose(account: String?) {
         menu = nil
+        if composer != nil {
+            if let account { composer?.account = account }
+            message = nil
+            return
+        }
         panel.account = account
         panel.selected = nil
         arrange()
@@ -326,6 +355,10 @@ final class SessionPanelModel {
         menu = nil
         if let reason = item.blocked {
             message = reason
+            return
+        }
+        if action == .newSession {
+            compose()
             return
         }
         // Pinning changes the list, so the list stays.
@@ -343,6 +376,7 @@ final class SessionPanelModel {
     @discardableResult
     func handle(_ key: PanelKey) -> Bool {
         message = nil
+        if composer != nil { return handleComposing(key) }
         switch key {
         case .up, .down:
             let step = key == .up ? -1 : 1
@@ -381,7 +415,7 @@ final class SessionPanelModel {
         case .actions: toggle(.actions)
         case .accounts: toggle(.accounts)
         case .transcript: run(.transcript)
-        case .newSession: run(.newSession)
+        case .newSession: compose()
         case .copy: run(.copy)
         case .pin: run(.pin)
         case .jump(let number):
@@ -393,6 +427,82 @@ final class SessionPanelModel {
             guard let id = panel.row(number) else { return true }
             panel.selected = id
             run(.open)
+        }
+        return true
+    }
+
+    // MARK: A new session
+
+    /// Asks what the new session is to do, where and as whom.
+    func compose() {
+        menu = nil
+        message = nil
+        replying = false
+        showsNumbers = false
+        readEarlier()
+        let folders = Self.projectFolders(preferred: selected?.folder, sessions: app.live.sessions + earlier) { app.folderExists($0) }
+        composer = PanelComposer(folders: folders, account: app.panelNewAccount(filtered: panel.account))
+    }
+
+    func closeComposer() {
+        composer = nil
+        menu = nil
+        message = nil
+    }
+
+    func chooseFolder(_ index: Int) {
+        guard composer?.folders.indices.contains(index) == true else { return }
+        composer?.folder = index
+        message = nil
+    }
+
+    func start() {
+        guard let composer else { return }
+        if let reason = app.newSessionBlockedReason(composer.account) {
+            message = reason
+            return
+        }
+        let words = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.composer = nil
+        task = ""
+        dismiss()
+        app.startTask(words, folder: composer.chosenFolder, account: composer.account)
+        acted()
+    }
+
+    /// Where a session can start: the folder in hand, then those used lately.
+    nonisolated static func projectFolders(preferred: String?, sessions: [PanelSession], exists: (String) -> Bool) -> [String] {
+        let latest = sessions.sorted { $0.since > $1.since }.map(\.folder)
+        var out: [String] = []
+        for folder in ([preferred ?? ""] + latest).map(PanelText.root) where !folder.isEmpty && !out.contains(folder) {
+            guard !folder.contains("/scratch-workspaces/"), exists(folder) else { continue }
+            out.append(folder)
+            if out.count == 12 { break }
+        }
+        return out
+    }
+
+    private func handleComposing(_ key: PanelKey) -> Bool {
+        switch key {
+        case .up, .down:
+            let step = key == .up ? -1 : 1
+            if menu == .accounts {
+                menuIndex = max(0, min(accountChoices.count - 1, menuIndex + step))
+            } else if let composer {
+                chooseFolder(max(0, min(composer.folders.count - 1, composer.folder + step)))
+            }
+        case .run:
+            if menu == .accounts {
+                if accountChoices.indices.contains(menuIndex) { choose(account: accountChoices[menuIndex]) }
+            } else {
+                start()
+            }
+        case .back:
+            if menu != nil { menu = nil } else { closeComposer() }
+        case .accounts:
+            toggle(.accounts)
+        default:
+            break
         }
         return true
     }

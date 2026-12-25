@@ -9,8 +9,10 @@ public enum ClaudeLink {
         return link(host: "resume", path: "", query: [("session", sessionId)])
     }
 
-    public static func newSession(folder: String?) -> URL? {
-        link(host: "code", path: "/new", query: folder.map { [("folder", $0)] } ?? [])
+    public static func newSession(folder: String?, prompt: String = "") -> URL? {
+        // The app fills the words in and waits for Return; it does not send them by itself.
+        let words = prompt.isEmpty ? [] : [("q", prompt)]
+        return link(host: "code", path: "/new", query: words + (folder.map { [("folder", $0)] } ?? []))
     }
 
     private static func link(host: String, path: String, query: [(String, String)]) -> URL? {
@@ -140,12 +142,12 @@ extension AppModel {
         }
     }
 
-    func newDesktopSession(in account: String, folder: String? = nil) {
+    func newDesktopSession(in account: String, folder: String? = nil, prompt: String = "") {
         if let reason = desktopBlockedReason(in: account) {
             notify(reason)
             return
         }
-        guard let link = ClaudeLink.newSession(folder: folder.map { resolvedPath($0) }) else { return }
+        guard let link = ClaudeLink.newSession(folder: folder.map { resolvedPath($0) }, prompt: prompt) else { return }
         openInDesktop(link, account: account)
     }
 

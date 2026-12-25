@@ -33,6 +33,16 @@ enum TerminalLauncher {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
     }
 
+    /// `text` as one word on one line of the script, whatever it holds: a command is a single line.
+    static func quoteLine(_ text: String) -> String {
+        guard text.contains(where: \.isNewline) else { return quote(text) }
+        var escaped = text
+        for (from, to) in [("\\", "\\\\"), ("'", "\\'"), ("\r\n", "\\n"), ("\n", "\\n"), ("\r", "\\n")] {
+            escaped = escaped.replacingOccurrences(of: from, with: to, options: .literal)
+        }
+        return "$'" + escaped + "'"
+    }
+
     /// Writes the file into `folder` and returns its URL. The file is private to the user and can be run.
     static func write(command: String, directory: String?, into folder: URL) throws -> URL {
         guard let text = script(command: command, directory: directory) else {

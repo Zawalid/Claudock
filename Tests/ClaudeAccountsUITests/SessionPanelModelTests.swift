@@ -776,3 +776,89 @@ private func listedConversation(_ cli: String, _ title: String, minutesAgo: Int)
         #expect(panel.sent.closed == 0)
     }
 }
+
+@MainActor
+@Suite struct NewSessionTests {
+    @Test func commandNAsksWhatToDoWhereAndAsWhom() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.newSession)
+        let composer = try #require(panel.state.composer)
+        #expect(composer.folders.first == panel.box.home.path)
+        #expect(panel.app.accounts.map(\.id).contains(composer.account))
+        #expect(panel.sent.links.isEmpty && panel.sent.closed == 0)
+    }
+
+    @Test func returnOpensClaudeWithTheTaskFilledInForTheAccountChosen() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.newSession)
+        panel.state.choose(account: panel.box.beta.id)
+        panel.state.task = "Fix the tax\nand the total"
+        _ = panel.state.handle(.run)
+        await panel.app.desktopLinkTask?.value
+        let link = try #require(panel.sent.links.last)
+        let parts = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
+        #expect(parts.scheme == "claude" && parts.host == "code" && parts.path == "/new")
+        #expect(parts.queryItems?.first { $0.name == "q" }?.value == "Fix the tax\nand the total")
+        #expect(parts.queryItems?.first { $0.name == "folder" }?.value?.isEmpty == false)
+        #expect(panel.sent.closed == 1)
+        #expect(panel.state.composer == nil && panel.state.task.isEmpty)
+    }
+
+    @Test func escapeGoesBackToTheListAndKeepsWhatWasWritten() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.newSession)
+        panel.state.task = "half"
+        _ = panel.state.handle(.back)
+        #expect(panel.state.composer == nil && panel.sent.closed == 0)
+        panel.state.opened()
+        _ = panel.state.handle(.newSession)
+        #expect(panel.state.task == "half")
+    }
+
+    @Test func theAccountsMenuThereOffersAccountsOnlyAndLeavesTheListsFilterAlone() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.newSession)
+        panel.state.choose(account: panel.app.accounts[0].id)
+        _ = panel.state.handle(.accounts)
+        #expect(panel.state.accountChoices == panel.app.accounts.map { Optional($0.id) })
+        _ = panel.state.handle(.down)
+        _ = panel.state.handle(.run)
+        #expect(panel.state.menu == nil)
+        #expect(panel.state.composer?.account == panel.app.accounts[1].id)
+        #expect(panel.state.panel.account == nil)
+    }
+
+    @Test func foldersFromAListThatArrivesLateAreAddedUnderneath() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        let shop = panel.box.home.appendingPathComponent("shop", isDirectory: true)
+        try FileManager.default.createDirectory(at: shop, withIntermediateDirectories: true)
+        panel.app.workspace.sessions.sessions = []
+        _ = panel.state.handle(.newSession)
+        var earlier = listedConversation("88888888-2222-3333-4444-555555555555", "shop", minutesAgo: 60)
+        earlier.cwd = shop.path
+        panel.app.workspace.sessions.sessions = [earlier]
+        panel.state.listed()
+        #expect(panel.state.composer?.folders == [panel.box.home.path, shop.path])
+        #expect(panel.state.composer?.folder == 0)
+    }
+
+    private func used(_ folder: String, ago: TimeInterval) -> PanelSession {
+        PanelSession(id: folder, title: folder, project: "p", folder: folder, state: .closed, since: Date(timeIntervalSince1970: 1_800_000_000 - ago))
+    }
+
+    @Test func theFolderInHandComesFirstThenTheOnesUsedLately() {
+        let sessions = [
+            used("/w/a", ago: 500), used("/w/b", ago: 10), used("/w/b/.claude/worktrees/x-1", ago: 5), used("/gone", ago: 1),
+            used("/s/scratch-workspaces/q", ago: 2), used("", ago: 3), used("/w/c", ago: 900),
+        ]
+        let folders = SessionPanelModel.projectFolders(preferred: "/w/a", sessions: sessions) { $0 != "/gone" }
+        #expect(folders == ["/w/a", "/w/b", "/w/c"])
+        let many = (1...20).map { used("/w/\($0)", ago: TimeInterval($0)) }
+        #expect(SessionPanelModel.projectFolders(preferred: nil, sessions: many) { _ in true }.count == 12)
+    }
+}
