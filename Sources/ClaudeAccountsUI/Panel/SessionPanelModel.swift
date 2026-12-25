@@ -45,6 +45,8 @@ final class SessionPanelModel {
     /// Project names in the order their colours are handed out.
     private(set) var projects: [String] = []
     private var earlier: [PanelSession] = []
+    /// The running ids `earlier` was read without.
+    @ObservationIgnored private var excluded: Set<String> = []
 
     init(app: AppModel) {
         self.app = app
@@ -72,11 +74,21 @@ final class SessionPanelModel {
         looked = [:]
         arrange()
         nameProjects()
+        lookAtSelected()
     }
 
     private func nameProjects() {
-        projects = Self.colourOrder(running: app.live.sessions.map(\.project), others: earlier.map(\.project))
+        let listed = app.live.sessions.map(\.project) + recent.prefix(SessionPanel.recentRows).map(\.project)
+        projects = Self.colourOrder(running: listed, others: earlier.map(\.project))
     }
+
+    private func readEarlier() {
+        excluded = Set(app.live.sessions.map(\.id))
+        earlier = app.panelEarlier(running: excluded)
+    }
+
+    /// What can be listed as not running: nothing until it has been read what runs.
+    private var recent: [PanelSession] { app.live.hasRead ? earlier : [] }
 
     /// Running projects first: colours are handed out in this order, and there are only so many that differ.
     nonisolated static func colourOrder(running: [String], others: [String]) -> [String] {
@@ -86,28 +98,34 @@ final class SessionPanelModel {
 
     /// A newer reading of what runs. Rows keep their places.
     func refreshed() {
-        let count = panel.order.count
         let chosen = panel.selected
-        panel.follow(app.live.sessions)
-        // Sessions that were not known when the panel opened still get a place.
-        if count == 0, !panel.order.isEmpty {
+        // Something stopped or started, so what counts as not running has changed. Or the list had nothing yet: its
+        // first read comes in two passes, and the quick one is enough to show.
+        let arrived = earlier.isEmpty && !app.workspace.sessions.sessions.isEmpty
+        if arrived || Set(app.live.sessions.map(\.id)) != excluded { readEarlier() }
+        if panel.order.isEmpty {
+            // Sessions that were not known when the panel opened still get a place.
             arrange()
             nameProjects()
+        } else {
+            panel.follow(app.live.sessions, earlier: recent)
         }
         for project in app.live.sessions.map(\.project) where !projects.contains(project) { projects.append(project) }
         // The session being written to may have ended or started asking. The keyboard never moves to another one.
         if replying, panel.selected != chosen || !takesReply { replying = false }
+        lookAtSelected()
     }
 
     /// The conversation list arrived or changed while the panel was already open.
     func listed() {
-        earlier = app.panelEarlier(running: Set(app.live.sessions.map(\.id)))
+        readEarlier()
         // Already searching: what has just arrived is searched too.
-        if !query.isEmpty { arrange() }
+        if query.isEmpty { panel.follow(app.live.sessions, earlier: recent) } else { arrange() }
+        lookAtSelected()
         for project in earlier.map(\.project) where !projects.contains(project) { projects.append(project) }
     }
 
-    /// Chooses one conversation. One that has ended is only listed when searched for, so it is searched by its title.
+    /// Chooses one conversation. One that ended too long ago to be listed is searched by its title.
     func reveal(_ id: String) {
         if panel.account != nil { choose(account: nil) }
         if !panel.order.contains(where: { $0.id == id }) {
@@ -131,8 +149,8 @@ final class SessionPanelModel {
     }
 
     private func arrange() {
-        earlier = app.panelEarlier(running: Set(app.live.sessions.map(\.id)))
-        panel.arrange(app.live.sessions, earlier: earlier, found: inside)
+        readEarlier()
+        panel.arrange(app.live.sessions, earlier: query.isEmpty ? recent : earlier, found: inside)
     }
 
     /// Lists the sessions by what they need or by their project, and remembers which.
@@ -182,6 +200,11 @@ final class SessionPanelModel {
 
     private func selectionChanged() {
         replying = false
+        lookAtSelected()
+    }
+
+    /// A conversation that is not running is read once it is chosen.
+    private func lookAtSelected() {
         guard let session = selected, session.host == nil, looked[session.id] == nil else { return }
         looked[session.id] = LiveTranscript()
         Task { [weak self] in

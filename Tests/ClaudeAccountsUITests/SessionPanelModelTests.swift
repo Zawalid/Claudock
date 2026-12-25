@@ -505,10 +505,29 @@ private final class After {
         panel.state.handle(.reply)
         try FileManager.default.removeItem(at: config.appendingPathComponent("sessions/70.json"))
         await panel.app.live.read()
+        // With no line for it in the conversation list, it leaves the panel. Set after the wait: reading what runs
+        // can set off a fresh read of the list.
+        panel.app.workspace.sessions.sessions = []
         panel.state.refreshed()
         // The list moved on to the other one, which takes replies too.
         #expect(panel.state.panel.selected == other)
         #expect(!panel.state.replying)
+    }
+
+    @Test func aSessionThatEndsStaysChosenAmongTheRecentOnesWithoutABox() async throws {
+        let (panel, _) = try await open(FakeClaude())
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "half"
+        try FileManager.default.removeItem(at: panel.box.home.appendingPathComponent(".claude/sessions/70.json"))
+        await panel.app.live.read()
+        panel.app.workspace.sessions.sessions = [listedConversation(done, "notes", minutesAgo: 1)]
+        panel.state.refreshed()
+        #expect(panel.state.panel.selected == done)
+        #expect(panel.state.selected?.state == .closed)
+        #expect(!panel.state.replying)
+        #expect(!panel.state.takesReply)
+        #expect(panel.state.draft == "half")
     }
 
     @Test func aReplyToASessionThatStartedAskingSaysWhyWithoutABox() async throws {
@@ -602,5 +621,104 @@ private final class After {
         #expect(try await typing(window, until: "") == "")
         #expect(!panel.state.replying)
         #expect(panel.state.draft == "a reply")
+    }
+}
+
+/// One row of the conversation list, last used so many minutes ago.
+private func listedConversation(_ cli: String, _ title: String, minutesAgo: Int) -> WorkSession {
+    WorkSession(
+        id: "local_\(title)", title: title, project: "shop", account: "beta", minutesAgo: minutesAgo, minutes: 5, messages: 2,
+        tokensK: 1, files: 0, commits: 0, model: "", branch: "main", prompt: "Do \(title)", changed: [], holders: ["beta"],
+        newerIn: nil, newerBy: nil, pinned: false, cliId: cli, cwd: "/tmp/shop"
+    )
+}
+
+@MainActor
+@Suite struct RecentSessionsTests {
+    private let yesterday = "55555555-2222-3333-4444-555555555555"
+    private let older = "66666666-2222-3333-4444-555555555555"
+
+    private func history(_ panel: Panel) {
+        panel.app.workspace.sessions.sessions = [
+            listedConversation(older, "older", minutesAgo: 4000), listedConversation(yesterday, "yesterday", minutesAgo: 900),
+        ]
+    }
+
+    /// As after a restart: the records of what ran are gone.
+    private func stopEverything(_ panel: Panel) throws {
+        let records = panel.box.home.appendingPathComponent(".claude/sessions", isDirectory: true)
+        try FileManager.default.removeItem(at: records)
+    }
+
+    @Test func withNothingRunningTheRecentOnesAreThereAndTheFirstCanBeRead() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        try stopEverything(panel)
+        try Panel.transcript(yesterday, in: panel.box.home.appendingPathComponent(".claude", isDirectory: true), [
+            ["type": "assistant", "message": ["id": "y", "content": [["type": "text", "text": "The tax rules are in."]]]],
+        ])
+        await panel.app.live.read()
+        history(panel)
+        panel.state.opened()
+        #expect(panel.state.panel.order.map(\.id) == [yesterday, older])
+        #expect(panel.state.selected?.id == yesterday)
+        for _ in 0..<100 where panel.state.looked[yesterday]?.said.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(panel.state.looked[yesterday]?.said == "The tax rules are in.")
+    }
+
+    @Test func whatStillRunsIsNotCalledRecentBeforeItHasBeenRead() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        // The app just started: what runs has not been read.
+        let app = AppModel(dependencies: panel.app.dependencies)
+        await app.refresh()
+        app.workspace.sessions.sessions = [listedConversation(yesterday, "yesterday", minutesAgo: 900)]
+        let state = SessionPanelModel(app: app)
+        state.opened()
+        #expect(state.panel.order.isEmpty)
+        await app.live.read()
+        app.workspace.sessions.sessions = [listedConversation(yesterday, "yesterday", minutesAgo: 900)]
+        state.refreshed()
+        #expect(state.panel.order.count == 3)
+        #expect(state.panel.order.last?.id == yesterday)
+        #expect(state.selected?.state.needsYou == true)
+    }
+
+    /// The first read of the list comes in two passes, and the panel does not wait for the slow one.
+    @Test func whatTheListAlreadyHasShowsAtTheNextReadingOfWhatRuns() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        await panel.app.live.read()
+        panel.app.workspace.sessions.sessions = []
+        panel.state.opened()
+        history(panel)
+        panel.state.refreshed()
+        #expect(panel.state.panel.order.map(\.id).suffix(2) == [yesterday, older])
+    }
+
+    @Test func oneTooOldToBeListedIsReachedBySearchingForIt() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        panel.app.workspace.sessions.sessions = (1...12).map { listedConversation("cli-\($0)", "talk \($0).", minutesAgo: $0 * 60) }
+        panel.state.opened()
+        #expect(panel.state.panel.order.count == 2 + SessionPanel.recentRows)
+        panel.state.reveal("cli-12")
+        #expect(panel.state.query == "talk 12.")
+        #expect(panel.state.selected?.id == "cli-12")
+    }
+
+    @Test func theListArrivingWhileThePanelIsOpenAddsThemUnderneath() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        await panel.app.live.read()
+        panel.state.opened()
+        let running = panel.state.panel.order.map(\.id)
+        let chosen = panel.state.panel.selected
+        history(panel)
+        panel.state.listed()
+        #expect(panel.state.panel.order.map(\.id) == running + [yesterday, older])
+        #expect(panel.state.panel.selected == chosen)
     }
 }

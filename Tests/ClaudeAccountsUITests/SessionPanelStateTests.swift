@@ -85,11 +85,48 @@ private let live = [
         #expect(panel.order.map(\.id) == ["done"])
     }
 
-    @Test func oldConversationsStayOutUntilSomethingIsTyped() {
+    /// Newest first, as the conversation list hands them over.
+    private func stopped(_ count: Int, account: String = "alpha", prefix: String = "old") -> [PanelSession] {
+        (1...count).map { session("\(prefix)-\($0)", .closed, ago: TimeInterval($0) * 3600, account: account) }
+    }
+
+    @Test func theLastOnesUsedAreListedUnderWhatRuns() {
         var panel = SessionPanel()
-        panel.arrange([], earlier: [session("old", .closed)])
-        #expect(panel.order.isEmpty)
-        #expect(panel.selected == nil)
+        panel.arrange(live, earlier: stopped(14))
+        #expect(panel.order.map(\.id) == ["push", "ask", "work-new", "work-old", "done", "quiet"] + (1...10).map { "old-\($0)" })
+        #expect(panel.order.suffix(10).allSatisfy { $0.heading == .state(.earlier) })
+        #expect(panel.selected == "push")
+        // With nothing running, the last one used is chosen.
+        var alone = SessionPanel()
+        alone.arrange([], earlier: stopped(3))
+        #expect(alone.order.map(\.id) == ["old-1", "old-2", "old-3"])
+        #expect(alone.selected == "old-1")
+        // Typing reaches every one of them, not only the last few.
+        alone.query = "old"
+        alone.arrange([], earlier: stopped(14))
+        #expect(alone.order.count == 14)
+    }
+
+    @Test func theRecentOnesAreThoseOfTheAccountChosen() {
+        var panel = SessionPanel()
+        panel.account = "beta"
+        panel.arrange(live, earlier: stopped(12) + stopped(2, account: "beta", prefix: "theirs"))
+        #expect(panel.order.map(\.id) == ["done", "theirs-1", "theirs-2"])
+    }
+
+    @Test func aSessionThatStopsJoinsTheRecentOnesAndOneResumedLeavesThem() {
+        var panel = SessionPanel()
+        let old = stopped(1)
+        panel.arrange(live, earlier: old)
+        panel.selected = "done"
+        // It stopped a moment ago, so it is the newest of them.
+        panel.follow(live.filter { $0.id != "done" }, earlier: [session("done", .closed, ago: 1, account: "beta")] + old)
+        #expect(panel.order.map(\.id) == ["push", "ask", "work-new", "work-old", "quiet", "done", "old-1"])
+        #expect(panel.order.first { $0.id == "done" }?.heading == .state(.earlier))
+        #expect(panel.selected == "done")
+        panel.follow(live, earlier: old)
+        #expect(panel.order.map(\.id) == ["push", "ask", "work-new", "work-old", "done", "quiet", "old-1"])
+        #expect(panel.order.first { $0.id == "done" }?.heading == .state(.finished))
     }
 
     private var spread: [PanelSession] {

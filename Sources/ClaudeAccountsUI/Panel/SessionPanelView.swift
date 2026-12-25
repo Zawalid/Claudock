@@ -58,12 +58,13 @@ struct SessionPanelView: View {
     }
 
     private var empty: some View {
-        VStack(spacing: 4) {
-            Text(state.query.isEmpty ? "No session is running" : "No sessions found").font(.system(size: 14, weight: .semibold))
-            Text(state.query.isEmpty
-                 ? "Start one in Claude or a terminal and it appears here. Type to find an earlier one."
-                 : "Try a project name, or words from the conversation.")
-                .font(.system(size: 13)).foregroundStyle(PanelInk.dim)
+        let reading = !state.app.live.hasRead || !state.app.sessionFiles.loaded
+        let title = !state.query.isEmpty ? "No sessions found" : reading ? "Looking for your sessions" : "No sessions yet"
+        let detail = !state.query.isEmpty ? "Try a project name, or words from the conversation."
+            : reading ? "This takes a moment the first time." : "Start one in Claude or a terminal and it appears here."
+        return VStack(spacing: 4) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(detail).font(.system(size: 13)).foregroundStyle(PanelInk.dim)
         }
         .padding(.top, 150)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -223,9 +224,13 @@ private struct PanelList: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id(Self.top)
                     ForEach(sections) { section in
+                        // Not searched for, the ones that ended are only the last few, so they are not counted.
+                        let recent = section.heading == .state(.earlier) && state.query.isEmpty
                         HStack(spacing: 7) {
-                            Text(section.heading.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim)
-                            Text("\(section.ids.count)").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(PanelInk.faint)
+                            Text(recent ? "Recent" : section.heading.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PanelInk.dim)
+                            if !recent {
+                                Text("\(section.ids.count)").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(PanelInk.faint)
+                            }
                         }
                         .padding(.horizontal, 10)
                         .padding(.top, section.id == sections.first?.id ? 2 : 9)

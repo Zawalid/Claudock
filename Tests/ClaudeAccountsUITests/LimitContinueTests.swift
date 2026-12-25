@@ -186,10 +186,10 @@ private let other = "22222222-2222-3333-4444-555555555555"
             state.opened()
             state.reveal(cut)
             #expect(state.selected?.id == cut && state.query.isEmpty)
-            // One that has ended is only listed when searched for.
+            // One that ended lately is listed under what runs, so it is chosen without a search.
             state.reveal(other)
             #expect(state.selected?.id == other)
-            #expect(state.query == "Write the release notes")
+            #expect(state.query.isEmpty)
         }
     }
 }

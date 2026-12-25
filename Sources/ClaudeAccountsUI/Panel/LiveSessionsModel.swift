@@ -7,6 +7,8 @@ import ClaudeAccountsCore
 @Observable
 final class LiveSessionsModel {
     private(set) var sessions: [PanelSession] = []
+    /// What runs has been read at least once, so an empty list means nothing runs.
+    private(set) var hasRead = false
 
     /// How many wait for you.
     var waiting: Int { sessions.count { $0.state.needsYou } }
@@ -32,6 +34,7 @@ final class LiveSessionsModel {
         let now = dependencies.now()
         let made = found.map { PanelSession.make($0.session, transcript: $0.transcript, title: titles[$0.session.record.sessionId], now: now) }
         if made != sessions { sessions = made }
+        if !hasRead { hasRead = true }
         let new = made.map(\.id).filter { titles[$0] == nil && !asked.contains($0) }
         if !new.isEmpty {
             asked.formUnion(new)

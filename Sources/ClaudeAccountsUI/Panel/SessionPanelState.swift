@@ -47,13 +47,17 @@ struct SessionPanel: Equatable {
     private(set) var order: [Entry] = []
     var selected: String?
 
+    /// How many of the conversations that are not running are listed without being searched for.
+    static let recentRows = 10
+
     /// - Parameters:
-    ///   - earlier: conversations that are not running; only shown when something is typed.
+    ///   - earlier: conversations that are not running, newest first. The last few are listed under what runs, and
+    ///     every one of them when something is typed.
     ///   - found: ids whose conversation holds the words typed.
     mutating func arrange(_ live: [PanelSession], earlier: [PanelSession] = [], found: Set<String> = []) {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var list = words.isEmpty ? live : live + earlier
-        if let account { list = list.filter { $0.accountId == account } }
+        let older = chosen(from: earlier)
+        var list = chosen(from: live) + (words.isEmpty ? Array(older.prefix(Self.recentRows)) : older)
         if !words.isEmpty {
             list = list.filter { session in
                 found.contains(session.id)
@@ -72,6 +76,12 @@ struct SessionPanel: Equatable {
         if !order.contains(where: { $0.id == selected }) { selected = order.first?.id }
     }
 
+    /// Those of the account chosen.
+    private func chosen(from sessions: [PanelSession]) -> [PanelSession] {
+        guard let account else { return sessions }
+        return sessions.filter { $0.accountId == account }
+    }
+
     private func heading(of session: PanelSession) -> PanelHeading {
         let group = session.state.group
         guard grouping == .project, group != .needsYou, group != .earlier else { return .state(group) }
@@ -82,22 +92,24 @@ struct SessionPanel: Equatable {
         Entry(id: session.id, group: session.state.group, heading: heading(of: session))
     }
 
-    /// Takes in a newer reading without moving anything: what is gone leaves, what is new joins the end of its group.
-    mutating func follow(_ live: [PanelSession]) {
+    /// Takes in a newer reading without moving anything that runs: what is gone leaves, what is new joins the end of
+    /// its group. The ones not running are listed again as they are, so what stopped a moment ago is at their top.
+    mutating func follow(_ live: [PanelSession], earlier: [PanelSession] = []) {
         // While searching, the list is what the words found.
         guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
-        let shown = account.map { id in live.filter { $0.accountId == id } } ?? live
+        let shown = chosen(from: live)
         let present = Set(shown.map(\.id))
         let before = order.firstIndex { $0.id == selected }
-        order.removeAll { !present.contains($0.id) }
+        order.removeAll { $0.group == .earlier || !present.contains($0.id) }
         let known = Set(order.map(\.id))
         for session in shown where !known.contains(session.id) {
             let new = entry(session)
             let at = order.lastIndex { !new.heading.comes(before: $0.heading) }.map { $0 + 1 } ?? 0
             order.insert(new, at: at)
         }
+        order += chosen(from: earlier).filter { !present.contains($0.id) }.prefix(Self.recentRows).map(entry)
         if !order.contains(where: { $0.id == selected }) {
             selected = order.isEmpty ? nil : order[min(before ?? 0, order.count - 1)].id
         }
