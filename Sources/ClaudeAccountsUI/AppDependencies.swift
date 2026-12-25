@@ -55,6 +55,8 @@ public struct AppDependencies: Sendable {
     public var processes: any ProcessInspector = SystemProcessInspector()
     /// Downloads from GitHub and runs `claude` for "Add from GitHub". Only the real app passes `.system`.
     public var github: GitHubTools = .none
+    /// The desktop app's message box, for replying from the session panel. Only the real app passes `.system`.
+    public var claudeWindow: ClaudeWindow = .none
 
     public init(
         context: RunnerContext,
@@ -112,6 +114,7 @@ public struct AppDependencies: Sendable {
             quitApplication: { NSRunningApplication(processIdentifier: $0)?.terminate() ?? false }
         )
         dependencies.github = .system
+        dependencies.claudeWindow = .system
         return dependencies
     }
 

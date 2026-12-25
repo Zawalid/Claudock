@@ -187,21 +187,28 @@ extension AppModel {
             notify("\(copy.label) did not open, so nothing was sent to it.")
             return
         }
-        if running.all == 1 {
-            dependencies.desktop.openOnly(link, dependencies.claudeApp)
-        } else {
-            do {
-                try await dependencies.desktop.send(link, pid)
-            } catch {
-                if (error as NSError).code == Int(errAEEventNotPermitted) {
-                    notify("macOS did not let \(Brand.productName) reach Claude. Allow it in System Settings, Privacy & Security, Automation, then try again.")
-                } else {
-                    notify("\(copy.label) did not take it: \(error.localizedDescription)")
-                }
-                return
-            }
+        if let problem = await hand(link, to: pid, alone: running.all == 1, label: copy.label) {
+            notify(problem)
+            return
         }
         dependencies.desktop.activate(pid)
+    }
+
+    /// Gives the link to the copy with this process id. Says why it could not, or nil.
+    func hand(_ link: URL, to pid: Int32, alone: Bool, label: String) async -> String? {
+        if alone {
+            dependencies.desktop.openOnly(link, dependencies.claudeApp)
+            return nil
+        }
+        do {
+            try await dependencies.desktop.send(link, pid)
+            return nil
+        } catch {
+            if (error as NSError).code == Int(errAEEventNotPermitted) {
+                return "macOS did not let \(Brand.productName) reach Claude. Allow it in System Settings, Privacy & Security, Automation, then try again."
+            }
+            return "\(label) did not take it: \(error.localizedDescription)"
+        }
     }
 
     struct DesktopProcesses: Sendable {

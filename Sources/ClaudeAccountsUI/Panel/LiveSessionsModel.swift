@@ -39,6 +39,11 @@ final class LiveSessionsModel {
         }
     }
 
+    /// The file a conversation is written to, when there is one.
+    func transcriptFile(of id: String) async -> URL? {
+        await reader.located(id, accounts: accounts(), home: dependencies.context.home)
+    }
+
     /// The end of a conversation that is not running, for the detail of an old one.
     func transcript(of id: String) async -> LiveTranscript {
         await reader.once(id, accounts: accounts(), home: dependencies.context.home)
@@ -73,6 +78,10 @@ private actor LiveReader {
             readers[id] = reader
             return Found(session: session, transcript: reader.transcript)
         }
+    }
+
+    func located(_ id: String, accounts: [AccountCopy], home: URL) -> URL? {
+        files[id] ?? file(of: id, first: nil, accounts: accounts, home: home)
     }
 
     func once(_ id: String, accounts: [AccountCopy], home: URL) -> LiveTranscript {

@@ -31,7 +31,7 @@ private struct Panel {
         var closed = 0
     }
 
-    init() async throws {
+    init(claude: ClaudeWindow = .none) async throws {
         let box = try UIBox()
         _ = try box.writeCLIFolders()
         let config = box.home.appendingPathComponent(".claude", isDirectory: true)
@@ -50,6 +50,7 @@ private struct Panel {
             process(50, parent: 9, "/x/claude.app/Contents/MacOS/claude"),
             process(7, "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
             process(60, parent: 7, "/usr/local/bin/claude", terminal: "/dev/ttys001"),
+            process(70, parent: 9, "/x/claude.app/Contents/MacOS/claude"),
         ])
         let sent = Sent()
         deps.desktop = DesktopLinker(
@@ -59,6 +60,7 @@ private struct Panel {
             isReady: { _ in true },
             activate: { sent.activated.append($0) }
         )
+        deps.claudeWindow = claude
         let app = AppModel(dependencies: deps)
         await app.refresh()
         await app.live.read()
@@ -219,5 +221,140 @@ private struct Panel {
         #expect(panel.sent.activated == [7])
         _ = panel.state.handle(.jump(9))
         #expect(panel.sent.activated == [7])
+    }
+}
+
+// MARK: Replying
+
+private let done = "33333333-2222-3333-4444-555555555555"
+
+/// A made-up Claude window for Beta's copy. Pressing Send writes the message to the session's file, as Claude does.
+private final class FakeClaude: @unchecked Sendable {
+    var screen = ReplyScreen(shows: true, boxes: 1, text: "", canSend: true)
+    var trusted = true
+    var front: Int32? = 500
+    /// When set, the window shows the session only once this says the link has arrived, and Claude takes the front.
+    var arrival: (() -> Bool)?
+    var written: [String] = []
+    var presses: [Int32] = []
+    var records: Set<String> = []
+    var broughtForward: [Int32] = []
+    var onPress: (String) -> Void = { _ in }
+
+    var window: ClaudeWindow {
+        ClaudeWindow(
+            allowed: { self.trusted },
+            look: { _, records in
+                self.records = records
+                if let arrival = self.arrival, arrival() {
+                    self.arrival = nil
+                    self.front = 9
+                    self.screen = ReplyScreen(shows: true, boxes: 1, text: "", canSend: true)
+                }
+                return self.screen
+            },
+            write: { text, _, _ in
+                self.written.append(text)
+                self.screen.text = text
+            },
+            press: { pid, _ in
+                self.presses.append(pid)
+                self.onPress(self.screen.text)
+                self.screen.text = ""
+            },
+            front: { self.front },
+            bringForward: { self.broughtForward.append($0) }
+        )
+    }
+}
+
+/// The panel with one more session: finished, in Beta's Claude app, with a made-up window to reply into.
+@MainActor
+private func replying(_ claude: FakeClaude) async throws -> Panel {
+    let panel = try await Panel(claude: claude.window)
+    let config = panel.box.home.appendingPathComponent(".claude", isDirectory: true)
+    try Panel.record(70, done, in: config, cwd: panel.box.home.path, status: "idle", ago: 30)
+    try Panel.transcript(done, in: config, [
+        ["type": "custom-title", "customTitle": "Release notes"],
+        ["type": "assistant", "message": ["id": "d", "content": [["type": "text", "text": "Written."]]]],
+    ])
+    try panel.box.addSession("notes", to: panel.box.betaSessions, cli: done)
+    let file = config.appendingPathComponent("projects/-tmp-shop/\(done).jsonl")
+    claude.onPress = { text in
+        let line: [String: Any] = ["type": "user", "message": ["content": text]]
+        guard let data = try? JSONSerialization.data(withJSONObject: line), let handle = try? FileHandle(forWritingTo: file) else { return }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: data + Data("\n".utf8))
+        try? handle.close()
+    }
+    await panel.app.live.read()
+    panel.state.opened()
+    return panel
+}
+
+@MainActor
+@Suite struct ReplyFromPanelTests {
+    private func session(_ panel: Panel, _ id: String) throws -> PanelSession {
+        try #require(panel.app.live.sessions.first { $0.id == id })
+    }
+
+    @Test func onlyASessionInTheClaudeAppThatIsNotAskingTakesAReply() async throws {
+        let panel = try await replying(FakeClaude())
+        defer { panel.box.cleanup() }
+        #expect(panel.app.takesReply(try session(panel, done)))
+        // One waits for permission, one runs in a terminal.
+        #expect(!panel.app.takesReply(try session(panel, ask)))
+        #expect(!panel.app.takesReply(try session(panel, work)))
+    }
+
+    @Test func aReplyGoesIntoThatSessionThroughItsOwnCopy() async throws {
+        let claude = FakeClaude()
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        let report = await panel.app.sendReply("Add the date too", to: try session(panel, done))
+        #expect(report == .sent)
+        #expect(claude.records == ["local_notes"])
+        #expect(claude.written == ["Add the date too"])
+        #expect(claude.presses == [9])
+        #expect(panel.sent.links.isEmpty)
+    }
+
+    @Test func theSessionIsOpenedFirstAndTheAppInFrontStaysThere() async throws {
+        let claude = FakeClaude()
+        claude.screen = ReplyScreen(shows: false)
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        let sent = panel.sent
+        claude.arrival = { !sent.links.isEmpty }
+        // This time the session's file never gets it.
+        claude.onPress = { _ in }
+        let report = await panel.app.sendReply("hi", to: try session(panel, done))
+        #expect(sent.links.map(\.absoluteString) == ["claude://resume?session=\(done)"])
+        #expect(claude.presses == [9])
+        #expect(report == .unconfirmed)
+        #expect(claude.broughtForward == [500])
+    }
+
+    @Test func wordsAlreadyInClaudesBoxAreLeftThere() async throws {
+        let claude = FakeClaude()
+        claude.screen.text = "half a thought"
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        let report = await panel.app.sendReply("hi", to: try session(panel, done))
+        #expect(report == .failed(ReplyRefusal.draft.sentence))
+        #expect(claude.written.isEmpty)
+        #expect(claude.presses.isEmpty)
+    }
+
+    @Test func aSessionWithNoDesktopRecordIsNotGuessedAt() async throws {
+        let claude = FakeClaude()
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        try FileManager.default.removeItem(at: panel.box.betaSessions.appendingPathComponent("local_notes.json"))
+        guard case .failed = await panel.app.sendReply("hi", to: try session(panel, done)) else {
+            Issue.record("sent without knowing which window shows it")
+            return
+        }
+        #expect(claude.written.isEmpty)
     }
 }
