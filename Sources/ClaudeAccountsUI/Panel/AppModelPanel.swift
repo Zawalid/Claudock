@@ -7,7 +7,7 @@ enum PanelAction: Hashable, Sendable {
     case open
     /// The other way: Terminal for a session in the Claude app, the Claude app for one in a terminal.
     case other
-    case transcript, continueElsewhere, newSession, copy
+    case transcript, pin, continueElsewhere, newSession, copy
 }
 
 struct PanelActionItem: Identifiable, Equatable {
@@ -32,7 +32,8 @@ extension AppModel {
                     id: session.cliId, title: session.title,
                     project: session.cwd.isEmpty ? (session.project.isEmpty ? "No project" : session.project) : PanelText.project(session.cwd),
                     folder: session.cwd, branch: session.branch, accountId: session.account, state: .closed,
-                    since: now.addingTimeInterval(-Double(session.minutesAgo) * 60), line: PanelText.plain(session.prompt), host: nil
+                    since: now.addingTimeInterval(-Double(session.minutesAgo) * 60), line: PanelText.plain(session.prompt), host: nil,
+                    pinned: session.pinned
                 )
             }
     }
@@ -108,6 +109,12 @@ extension AppModel {
         }
 
         items.append(PanelActionItem(action: .transcript, label: "Read the transcript", symbol: "doc.text", keys: ["⌘", "Y"]))
+        let listed = workspace.sessions.sessions.first { $0.cliId == session.id }
+        items.append(PanelActionItem(
+            action: .pin, label: listed?.pinned == true ? "Unpin" : "Pin to top",
+            symbol: listed?.pinned == true ? "pin.slash" : "pin", keys: ["⌘", "⇧", "P"],
+            blocked: listed == nil ? "It is not in your conversation list yet." : nil
+        ))
 
         if accounts.count > 1 {
             let target = continueTarget(work, from: session.accountId)
@@ -168,6 +175,10 @@ extension AppModel {
             // A conversation too new for the list has no row to show, only its transcript.
             if workspace.sessions.session(id: work.id) != nil { openSession(work.id) } else { selection = .sessions }
             presentTranscript(work)
+        case .pin:
+            if let listed = workspace.sessions.sessions.first(where: { $0.cliId == session.id }) {
+                workspace.sessions.togglePin(listed.id)
+            }
         case .continueElsewhere:
             guard let target = continueTarget(work, from: session.accountId) else { return }
             if target.bringsIn {

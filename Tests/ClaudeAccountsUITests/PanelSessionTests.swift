@@ -169,3 +169,13 @@ private func make(_ running: RunningSession, _ lines: [[String: Any]] = [], titl
         #expect(PanelContext(tokens: 4_000, window: 1_000_000).words == "1% full")
     }
 }
+
+@Suite struct EditedFileNameTests {
+    @Test func aFileInTheSessionsFolderIsNamedFromThere() {
+        #expect(PanelText.fileName("/w/shop/Sources/Cart.swift", in: "/w/shop") == "Sources/Cart.swift")
+        #expect(PanelText.fileName("/w/shop/.claude/worktrees/tax-1a2b/Sources/Tax.swift", in: "/w/shop") == "Sources/Tax.swift")
+        #expect(PanelText.fileName("/elsewhere/notes.md", in: "/w/shop") == "notes.md")
+        #expect(PanelText.fileName("/w/shop-web/a.swift", in: "/w/shop") == "a.swift")
+        #expect(PanelText.fileName("/w/a.swift", in: "") == "a.swift")
+    }
+}

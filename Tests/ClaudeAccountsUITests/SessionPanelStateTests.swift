@@ -107,6 +107,31 @@ private let live = [
         #expect(alone.order.count == 14)
     }
 
+    private func pinned(_ one: PanelSession) -> PanelSession {
+        var copy = one
+        copy.pinned = true
+        return copy
+    }
+
+    @Test func pinnedOnesComeRightUnderWhatNeedsYou() {
+        var panel = SessionPanel()
+        let running = live.map { $0.id == "done" || $0.id == "ask" ? pinned($0) : $0 }
+        let older = stopped(14).map { $0.id == "old-13" ? pinned($0) : $0 }
+        panel.arrange(running, earlier: older)
+        // One that needs you stays with those; a pinned one is listed however long ago it was used, and only once.
+        #expect(panel.order.map(\.id) == ["push", "ask", "done", "old-13", "work-new", "work-old", "quiet"] + (1...10).map { "old-\($0)" })
+        #expect(panel.order[2].heading == .state(.pinned) && panel.order[3].heading == .state(.pinned))
+        #expect(PanelHeading.state(.pinned).title == "Pinned")
+        // A newer reading keeps them there.
+        panel.follow(running, earlier: older)
+        #expect(panel.order.map(\.id).prefix(4) == ["push", "ask", "done", "old-13"])
+        #expect(panel.order.count == 17)
+        // Under projects too, they stay together above the projects.
+        panel.grouping = .project
+        panel.arrange(running, earlier: older)
+        #expect(panel.order.map(\.id).prefix(4) == ["push", "ask", "done", "old-13"])
+    }
+
     @Test func theRecentOnesAreThoseOfTheAccountChosen() {
         var panel = SessionPanel()
         panel.account = "beta"
@@ -189,6 +214,8 @@ private let live = [
 
     @Test func keys() {
         #expect(PanelKey.from(keyCode: 5, characters: "g", command: true, shift: false) == .group)
+        #expect(PanelKey.from(keyCode: 35, characters: "P", command: true, shift: true) == .pin)
+        #expect(PanelKey.from(keyCode: 35, characters: "p", command: true, shift: false) == .accounts)
         #expect(PanelKey.from(keyCode: 126, characters: nil, command: false, shift: false) == .up)
         #expect(PanelKey.from(keyCode: 125, characters: nil, command: false, shift: false) == .down)
         #expect(PanelKey.from(keyCode: 36, characters: "\r", command: false, shift: false) == .run)

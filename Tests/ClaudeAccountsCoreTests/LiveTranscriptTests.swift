@@ -40,6 +40,25 @@ private func answer(_ tokens: (Int, Int, Int), model: String = "claude-opus-5-6"
 }
 
 @Suite struct LiveTranscriptTests {
+    @Test func theFilesEditedSinceYouLastAskedAreKept() {
+        let failed = line(["type": "user", "message": ["role": "user", "content": [
+            ["type": "tool_result", "tool_use_id": "t3", "content": "String not found", "is_error": true],
+        ]]])
+        var transcript = read([
+            you("Fix it"),
+            calls("Edit", ["file_path": "/w/cart.swift"], id: "t1"), result("t1"),
+            calls("Read", ["file_path": "/w/tax.swift"], id: "t2", message: "m2"), result("t2"),
+            calls("Edit", ["file_path": "/w/never.swift"], id: "t3", message: "m3"), failed,
+            calls("Write", ["file_path": "/w/notes.md"], id: "t4", message: "m4"), result("t4"),
+            calls("NotebookEdit", ["notebook_path": "/w/a.ipynb"], id: "t5", message: "m5"), result("t5"),
+            calls("Edit", ["file_path": "/w/cart.swift"], id: "t6", message: "m6"), result("t6"),
+            calls("Edit", ["file_path": "/w/pending.swift"], id: "t7", message: "m7"),
+        ])
+        #expect(transcript.edited == ["/w/notes.md", "/w/a.ipynb", "/w/cart.swift"])
+        transcript.take(you("Now the tests"))
+        #expect(transcript.edited.isEmpty)
+    }
+
     @Test func theLastThingAskedAndWhatWasSaidSinceAreKept() {
         var transcript = read([you("Fix the cart total"), says("Fixed."), you("Now the tax", )])
         #expect(transcript.prompt == "Fix the cart total" && transcript.asked == "Now the tax")

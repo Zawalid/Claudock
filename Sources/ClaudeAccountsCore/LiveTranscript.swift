@@ -45,6 +45,8 @@ public struct LiveTranscript: Equatable, Sendable {
     /// The last thing Claude said.
     public private(set) var said = ""
     public private(set) var pending: [Call] = []
+    /// The files edited since you last asked for something, the latest last.
+    public private(set) var edited: [String] = []
     public private(set) var steps: [Step] = []
     /// Commands left running in the background, oldest first.
     public var background: [String] { commands.map(\.command) }
@@ -85,6 +87,7 @@ public struct LiveTranscript: Equatable, Sendable {
             if object["isCompactSummary"] as? Bool != true, let typed = Self.typed(message) {
                 asked = String(typed.prefix(400))
                 reply = ""
+                edited = []
             }
             takeYours(message)
         } else if type == "assistant" {
@@ -106,7 +109,7 @@ public struct LiveTranscript: Equatable, Sendable {
             if let parts = block["content"] as? [[String: Any]] {
                 text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
             }
-            resolve(id, text)
+            resolve(id, text, failed: block["is_error"] as? Bool == true)
         }
         guard let text = humanText(message), !text.hasPrefix("<") else { return }
         pending = []
@@ -220,9 +223,14 @@ public struct LiveTranscript: Equatable, Sendable {
         taskKeys = Array(repeating: "", count: new.count)
     }
 
-    private mutating func resolve(_ id: String, _ text: String) {
+    private mutating func resolve(_ id: String, _ text: String, failed: Bool = false) {
         let call = pending.first { $0.id == id }
         pending.removeAll { $0.id == id }
+        if let call, !failed, ["Edit", "MultiEdit", "Write", "NotebookEdit"].contains(call.name), !call.command.isEmpty {
+            edited.removeAll { $0 == call.command }
+            edited.append(call.command)
+            if edited.count > 50 { edited.removeFirst() }
+        }
         if let index = taskKeys.firstIndex(of: id), let number = text.firstMatch(of: /#(\d+)/)?.1 {
             taskKeys[index] = String(number)
         }

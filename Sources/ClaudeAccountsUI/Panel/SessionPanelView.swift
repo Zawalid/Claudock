@@ -485,11 +485,14 @@ private struct PanelDetail: View {
             case .finished, .idle:
                 // Without an answer since, what was asked is not what this answers.
                 if asked, !session.reply.isEmpty { youAsked(session.asked) }
-                claudeSaid(session.said.isEmpty ? "Nothing has been said yet." : session.said, lines: 9)
+                claudeSaid(session.said.isEmpty ? "Nothing has been said yet." : session.said, lines: session.edited.isEmpty ? 9 : 6)
+                filesEdited(session.edited)
             case .closed:
                 let looked = state.looked[session.id]
                 if asked, let looked, !looked.reply.isEmpty { youAsked(looked.asked) }
-                claudeSaid((looked?.said).flatMap { $0.isEmpty ? nil : $0 } ?? session.line, lines: 9)
+                let edited = looked?.edited ?? []
+                claudeSaid((looked?.said).flatMap { $0.isEmpty ? nil : $0 } ?? session.line, lines: edited.isEmpty ? 9 : 6)
+                filesEdited(edited)
             }
         }
     }
@@ -502,6 +505,22 @@ private struct PanelDetail: View {
                     .padding(.horizontal, 13).padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(PanelCard())
+            }
+        }
+    }
+
+    /// The latest first, and how many more there are.
+    @ViewBuilder private func filesEdited(_ paths: [String]) -> some View {
+        if !paths.isEmpty {
+            labelled(paths.count == 1 ? "1 file edited" : "\(paths.count) files edited") {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(paths.reversed().prefix(4), id: \.self) { path in
+                        Text(PanelText.fileName(path, in: session.folder)).lineLimit(1).truncationMode(.middle)
+                    }
+                    if paths.count > 4 { Text("and \(paths.count - 4) more").foregroundStyle(PanelInk.faint) }
+                }
+                .font(.system(size: 12, design: .monospaced))
+                .padding(.horizontal, 2)
             }
         }
     }
@@ -702,6 +721,24 @@ private struct PanelReplyBox: View {
             )
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
+            if state.replying, state.draft.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(SessionPanelModel.quickReplies.enumerated()), id: \.offset) { index, words in
+                        Button { state.sendQuick(index) } label: {
+                            HStack(spacing: 7) {
+                                Text(words).font(.system(size: 12, weight: .medium)).foregroundStyle(PanelInk.dim)
+                                PanelKeycaps(keys: ["⌘", "\(index + 1)"])
+                            }
+                            .padding(.leading, 9).padding(.trailing, 5)
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelInk.card))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PanelInk.cardLine, lineWidth: 1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             if let problem = state.replyProblem {
                 Text(problem)
                     .font(.system(size: 12))

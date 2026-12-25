@@ -21,11 +21,12 @@ enum PanelState: Equatable, Sendable {
 }
 
 enum PanelGroup: Int, CaseIterable, Sendable {
-    case needsYou, working, finished, idle, earlier
+    case needsYou, pinned, working, finished, idle, earlier
 
     var title: String {
         switch self {
         case .needsYou: return "Needs you"
+        case .pinned: return "Pinned"
         case .working: return "Working"
         case .finished: return "Finished"
         case .idle: return "Idle"
@@ -76,6 +77,13 @@ struct PanelSession: Identifiable, Equatable, Sendable {
     var host: SessionHost?
     /// The terminal it runs in, by the name it gives itself.
     var terminalProgram: String?
+    /// Kept at the top, as on the Sessions page.
+    var pinned = false
+    /// The files edited since you last asked for something.
+    var edited: [String] = []
+
+    /// Where it is listed. One that needs you stays with those, pinned or not.
+    var group: PanelGroup { pinned && !state.needsYou ? .pinned : state.group }
 
     /// The step being worked on, counted from 1.
     var stepNumber: Int? { steps.firstIndex { $0.state == .current }.map { $0 + 1 } }
@@ -114,6 +122,7 @@ struct PanelSession: Identifiable, Equatable, Sendable {
         )
         session.asked = transcript.asked
         session.reply = transcript.reply
+        session.edited = transcript.edited
         if transcript.contextTokens > 0 {
             session.context = PanelContext(
                 tokens: transcript.contextTokens, window: contextWindow(model: transcript.model, used: transcript.contextTokens)
@@ -225,6 +234,15 @@ enum PanelText {
             .filter { !$0.isEmpty && !$0.hasPrefix("```") }
             .map { String($0.drop { "#>".contains($0) }).trimmingCharacters(in: .whitespaces) }
             .joined(separator: "\n")
+    }
+
+    /// A file as the panel writes it: from the session's folder when it is inside it, else its own name.
+    static func fileName(_ path: String, in folder: String) -> String {
+        let start = folder.hasSuffix("/") ? folder : folder + "/"
+        guard !folder.isEmpty, path.hasPrefix(start) else { return file(path) }
+        var inside = String(path.dropFirst(start.count))
+        if inside.hasPrefix(".claude/worktrees/") { inside = inside.split(separator: "/").dropFirst(3).joined(separator: "/") }
+        return inside
     }
 
     /// The first line of an answer without its markdown.

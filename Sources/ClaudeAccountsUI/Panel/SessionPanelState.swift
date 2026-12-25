@@ -26,7 +26,8 @@ enum PanelHeading: Hashable, Sendable {
     private var rank: Int {
         switch self {
         case .state(let group): return group.rawValue * 10
-        case .project: return 5
+        // Under what needs you and what is pinned.
+        case .project: return 15
         }
     }
 }
@@ -51,13 +52,13 @@ struct SessionPanel: Equatable {
     static let recentRows = 10
 
     /// - Parameters:
-    ///   - earlier: conversations that are not running, newest first. The last few are listed under what runs, and
-    ///     every one of them when something is typed.
+    ///   - earlier: conversations that are not running, newest first. The pinned and the last few are listed with
+    ///     what runs, and every one of them when something is typed.
     ///   - found: ids whose conversation holds the words typed.
     mutating func arrange(_ live: [PanelSession], earlier: [PanelSession] = [], found: Set<String> = []) {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let older = chosen(from: earlier)
-        var list = chosen(from: live) + (words.isEmpty ? Array(older.prefix(Self.recentRows)) : older)
+        var list = chosen(from: live) + (words.isEmpty ? older.filter(\.pinned) + recent(older) : older)
         if !words.isEmpty {
             list = list.filter { session in
                 found.contains(session.id)
@@ -82,14 +83,18 @@ struct SessionPanel: Equatable {
         return sessions.filter { $0.accountId == account }
     }
 
+    private func recent(_ older: [PanelSession]) -> [PanelSession] {
+        Array(older.filter { !$0.pinned }.prefix(Self.recentRows))
+    }
+
     private func heading(of session: PanelSession) -> PanelHeading {
-        let group = session.state.group
-        guard grouping == .project, group != .needsYou, group != .earlier else { return .state(group) }
+        let group = session.group
+        guard grouping == .project, ![.needsYou, .pinned, .earlier].contains(group) else { return .state(group) }
         return .project(session.project)
     }
 
     private func entry(_ session: PanelSession) -> Entry {
-        Entry(id: session.id, group: session.state.group, heading: heading(of: session))
+        Entry(id: session.id, group: session.group, heading: heading(of: session))
     }
 
     /// Takes in a newer reading without moving anything that runs: what is gone leaves, what is new joins the end of
@@ -104,12 +109,13 @@ struct SessionPanel: Equatable {
         let before = order.firstIndex { $0.id == selected }
         order.removeAll { $0.group == .earlier || !present.contains($0.id) }
         let known = Set(order.map(\.id))
-        for session in shown where !known.contains(session.id) {
+        let older = chosen(from: earlier).filter { !present.contains($0.id) }
+        for session in shown.filter({ !known.contains($0.id) }) + older.filter(\.pinned) {
             let new = entry(session)
             let at = order.lastIndex { !new.heading.comes(before: $0.heading) }.map { $0 + 1 } ?? 0
             order.insert(new, at: at)
         }
-        order += chosen(from: earlier).filter { !present.contains($0.id) }.prefix(Self.recentRows).map(entry)
+        order += recent(older).map(entry)
         if !order.contains(where: { $0.id == selected }) {
             selected = order.isEmpty ? nil : order[min(before ?? 0, order.count - 1)].id
         }
@@ -131,7 +137,7 @@ struct SessionPanel: Equatable {
 
 /// What a key press means in the panel. Typing goes to the search field, so only these are taken.
 enum PanelKey: Equatable {
-    case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy, group
+    case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy, group, pin
     /// Into the reply box, and out of it.
     case reply
     case jump(Int)
@@ -153,7 +159,7 @@ enum PanelKey: Equatable {
         switch characters?.lowercased() {
         case "g": return .group
         case "k": return .actions
-        case "p": return .accounts
+        case "p": return shift ? .pin : .accounts
         case "y": return .transcript
         case "n": return .newSession
         case "c": return shift ? .copy : nil

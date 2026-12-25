@@ -223,6 +223,9 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         default:
             // The editing keys: the panel takes the keyboard without bringing the app forward, so no menu has them.
             guard flags.contains(.command), let letter = event.charactersIgnoringModifiers?.lowercased() else { return false }
+            if case .jump(let number)? = PanelKey.from(keyCode: event.keyCode, characters: nil, command: true, shift: false) {
+                return state.handle(.jump(number))
+            }
             let action: Selector
             switch letter {
             case "x": action = #selector(NSText.cut(_:))

@@ -87,6 +87,16 @@ final class SessionPanelModel {
         earlier = app.panelEarlier(running: excluded)
     }
 
+    /// What runs, with the pins the conversation list holds.
+    private var running: [PanelSession] {
+        let pins = Set(app.workspace.sessions.sessions.filter(\.pinned).map(\.cliId))
+        return app.live.sessions.map { session in
+            var copy = session
+            copy.pinned = pins.contains(session.id)
+            return copy
+        }
+    }
+
     /// What can be listed as not running: nothing until it has been read what runs.
     private var recent: [PanelSession] { app.live.hasRead ? earlier : [] }
 
@@ -108,7 +118,7 @@ final class SessionPanelModel {
             arrange()
             nameProjects()
         } else {
-            panel.follow(app.live.sessions, earlier: recent)
+            panel.follow(running, earlier: recent)
         }
         for project in app.live.sessions.map(\.project) where !projects.contains(project) { projects.append(project) }
         // The session being written to may have ended or started asking. The keyboard never moves to another one.
@@ -120,7 +130,7 @@ final class SessionPanelModel {
     func listed() {
         readEarlier()
         // Already searching: what has just arrived is searched too.
-        if query.isEmpty { panel.follow(app.live.sessions, earlier: recent) } else { arrange() }
+        if query.isEmpty { panel.follow(running, earlier: recent) } else { arrange() }
         lookAtSelected()
         for project in earlier.map(\.project) where !projects.contains(project) { projects.append(project) }
     }
@@ -136,7 +146,7 @@ final class SessionPanelModel {
     }
 
     func session(_ id: String) -> PanelSession? {
-        app.live.sessions.first { $0.id == id } ?? earlier.first { $0.id == id }
+        running.first { $0.id == id } ?? earlier.first { $0.id == id }
     }
 
     var selected: PanelSession? { panel.selected.flatMap(session) }
@@ -150,7 +160,7 @@ final class SessionPanelModel {
 
     private func arrange() {
         readEarlier()
-        panel.arrange(app.live.sessions, earlier: query.isEmpty ? recent : earlier, found: inside)
+        panel.arrange(running, earlier: query.isEmpty ? recent : earlier, found: inside)
     }
 
     /// Lists the sessions by what they need or by their project, and remembers which.
@@ -268,6 +278,15 @@ final class SessionPanelModel {
         }
     }
 
+    static let quickReplies = ["Continue", "Commit and push"]
+
+    /// Sends one of the usual replies, when nothing is written that it would replace.
+    func sendQuick(_ index: Int) {
+        guard takesReply, draft.isEmpty, Self.quickReplies.indices.contains(index) else { return }
+        draft = Self.quickReplies[index]
+        sendReply()
+    }
+
     // MARK: Actions and menus
 
     var items: [PanelActionItem] { selected.map { app.panelItems(for: $0) } ?? [] }
@@ -307,6 +326,12 @@ final class SessionPanelModel {
         menu = nil
         if let reason = item.blocked {
             message = reason
+            return
+        }
+        // Pinning changes the list, so the list stays.
+        if action == .pin {
+            app.panelPerform(action, on: session)
+            arrange()
             return
         }
         dismiss()
@@ -358,7 +383,13 @@ final class SessionPanelModel {
         case .transcript: run(.transcript)
         case .newSession: run(.newSession)
         case .copy: run(.copy)
+        case .pin: run(.pin)
         case .jump(let number):
+            // In the reply box the numbers are the replies that need no typing.
+            if replying {
+                sendQuick(number - 1)
+                return true
+            }
             guard let id = panel.row(number) else { return true }
             panel.selected = id
             run(.open)

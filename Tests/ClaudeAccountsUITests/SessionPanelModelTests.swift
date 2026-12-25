@@ -722,3 +722,57 @@ private func listedConversation(_ cli: String, _ title: String, minutesAgo: Int)
         #expect(panel.state.panel.selected == chosen)
     }
 }
+
+@MainActor
+@Suite struct PinAndQuickReplyTests {
+    @Test func pinningKeepsThePanelOpenAndMovesTheRowUp() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        let cli = "77777777-2222-3333-4444-555555555555"
+        panel.app.workspace.sessions.sessions = [listedConversation(cli, "older", minutesAgo: 4000)]
+        panel.state.listed()
+        panel.state.select(cli)
+        #expect(panel.state.items.first { $0.action == .pin }?.label == "Pin to top")
+        _ = panel.state.handle(.pin)
+        #expect(panel.sent.closed == 0)
+        #expect(panel.app.workspace.sessions.sessions.first?.pinned == true)
+        #expect(panel.state.panel.selected == cli)
+        #expect(panel.state.panel.order.first { $0.id == cli }?.heading == .state(.pinned))
+        #expect(panel.state.items.first { $0.action == .pin }?.label == "Unpin")
+    }
+
+    @Test func oneTheListDoesNotHaveYetCannotBePinned() async throws {
+        let panel = try await Panel()
+        defer { panel.box.cleanup() }
+        panel.app.workspace.sessions.sessions = []
+        _ = panel.state.handle(.pin)
+        #expect(panel.state.message == "It is not in your conversation list yet.")
+        #expect(panel.sent.closed == 0)
+    }
+
+    @Test func commandAndANumberSendsAQuickReplyFromTheEmptyBox() async throws {
+        let claude = FakeClaude()
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        panel.state.select(done)
+        _ = panel.state.handle(.reply)
+        _ = panel.state.handle(.jump(2))
+        await panel.state.delivery?.value
+        #expect(claude.written == ["Commit and push"])
+    }
+
+    @Test func aQuickReplyDoesNotWriteOverWhatIsThere() async throws {
+        let claude = FakeClaude()
+        let panel = try await replying(claude)
+        defer { panel.box.cleanup() }
+        panel.state.select(done)
+        _ = panel.state.handle(.reply)
+        panel.state.draft = "Mine"
+        _ = panel.state.handle(.jump(1))
+        _ = panel.state.handle(.jump(5))
+        await panel.state.delivery?.value
+        #expect(claude.written.isEmpty)
+        #expect(panel.state.draft == "Mine")
+        #expect(panel.sent.closed == 0)
+    }
+}
