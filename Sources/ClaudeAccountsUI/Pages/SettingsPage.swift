@@ -312,7 +312,13 @@ private struct AppearanceForm: View {
             }
         }
         Group("Notifications") {
-            SettingRow("Limit alerts", "A notification when an account is nearly full, when it runs out (with a button to continue in another account) and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.", divider: false) {
+            SettingRow("Session alerts", "A notification when a session wants your permission or asks a question, and if you like, when one finishes. Clicking it opens the session panel on it.", divider: false) {
+                Seg(
+                    items: [.init(id: SessionAlertChoice.off, title: "Off"), .init(id: .needs, title: "Needs you"), .init(id: .all, title: "And finished")],
+                    selection: Binding(get: { settings.sessionAlerts }, set: { choice in Task { await model.setSessionAlerts(choice) } })
+                )
+            }
+            SettingRow("Limit alerts", "A notification when an account is nearly full, when it runs out (with a button to continue in another account) and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.") {
                 Toggle("Limit alerts", isOn: Binding(
                     get: { settings.limitAlerts },
                     set: { on in Task { await model.setLimitAlerts(on) } }

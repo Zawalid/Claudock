@@ -20,6 +20,8 @@ final class LiveSessionsModel {
     @ObservationIgnored var titles: @MainActor () -> [String: String] = { [:] }
     /// Told of a running conversation the list does not have yet.
     @ObservationIgnored var unknown: @MainActor () -> Void = {}
+    /// Told of each reading.
+    @ObservationIgnored var heard: @MainActor ([PanelSession]) -> Void = { _ in }
     @ObservationIgnored private var asked: Set<String> = []
 
     init(dependencies: AppDependencies) {
@@ -35,6 +37,7 @@ final class LiveSessionsModel {
         let made = found.map { PanelSession.make($0.session, transcript: $0.transcript, title: titles[$0.session.record.sessionId], now: now) }
         if made != sessions { sessions = made }
         if !hasRead { hasRead = true }
+        heard(made)
         let new = made.map(\.id).filter { titles[$0] == nil && !asked.contains($0) }
         if !new.isEmpty {
             asked.formUnion(new)

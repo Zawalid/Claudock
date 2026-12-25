@@ -74,6 +74,11 @@ final class WindowSettings {
         didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
     }
 
+    /// A notification when a session needs you, or finishes too. Off until it is chosen.
+    var sessionAlerts: SessionAlertChoice = SessionAlertPreference.choice {
+        didSet { UserDefaults.standard.set(sessionAlerts.rawValue, forKey: SessionAlertPreference.key) }
+    }
+
     /// The page the window opens on: "home", "sessions", "projects" or "last".
     var openAt = "home" { didSet { save() } }
     /// The account a project with no sessions yet opens with; empty means the main account.
@@ -153,6 +158,7 @@ final class WindowSettings {
         showCounts = true
         presence = .both
         limitAlerts = false
+        sessionAlerts = .off
         openAt = "home"
         defaultAccount = ""
         readOnly = false

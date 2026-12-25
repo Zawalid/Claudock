@@ -97,6 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(AppPresence.current.hasMenuBarItem || LimitAlertPreference.isOn || AutomaticBackupPreference.isOn
-            || PanelShortcut.current != .off)
+            || SessionAlertPreference.isOn || PanelShortcut.current != .off)
     }
 }

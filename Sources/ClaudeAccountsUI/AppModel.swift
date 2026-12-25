@@ -278,6 +278,7 @@ public final class AppModel {
     /// The slow watch of the menu bar item (`AppModelMenuBar`).
     @ObservationIgnored var menuBarTask: Task<Void, Never>?
     @ObservationIgnored var limitAlertTracker = LimitAlertTracker()
+    @ObservationIgnored var sessionAlertTracker = SessionAlertTracker()
     /// Bumped by every full refresh; a result is applied only while it is still the latest.
     @ObservationIgnored private var generation = 0
     /// Another full pass was asked for while one was in flight.
@@ -308,6 +309,7 @@ public final class AppModel {
             )
         }
         // A conversation that only just started: read the list again, at most every few seconds.
+        live.heard = { [weak self] sessions in self?.noteSessions(sessions) }
         live.unknown = { [weak self] in Task { await self?.sessionFiles.reload(maxAge: 10) } }
         libraryFiles.accounts = { [weak self] in self?.accounts ?? [] }
         libraryFiles.say = { [weak self] text in self?.notify(text) }
