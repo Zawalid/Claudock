@@ -4,6 +4,8 @@ import Foundation
 ///
 /// The Claude app keeps `plan-usage-history.json` in its data folder: a sample of percentages every few minutes while
 /// it is reading them, for thirty days. It holds no reset times and nothing secret. This only reads it.
+///
+/// An open app can stop reading: it may wait until its own menu bar icon is right-clicked, so a number can be hours old.
 public struct PlanReading: Equatable, Sendable {
     public struct Window: Equatable, Sendable {
         /// 0 to 100.

@@ -144,7 +144,9 @@ extension AppModel {
             if let reading {
                 let age = Self.minutes(from: reading.takenAt, to: now)
                 let when = age < 2 ? "just now" : age < 60 ? "\(age) min ago" : "\(Words.until(age)) ago"
-                let next = running ? "Claude has saved nothing newer." : "Open \(account.label) to update."
+                // An open app that stopped saving starts again when its menu bar icon is right-clicked.
+                let next = running ? "To update, right-click \(account.label)'s Claude icon in the menu bar."
+                    : "Open \(account.label) to update."
                 footnote = age < 30 ? "Read \(when)" : "Read \(when). \(next)"
             } else {
                 footnote = "No numbers yet. They appear once \(account.label)'s Claude has been open."

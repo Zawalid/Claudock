@@ -71,7 +71,7 @@ import ClaudeAccountsCore
         #expect(alpha.room == nil)
         #expect(model.planBest(cards) == nil)
         #expect(!model.menuBarSpaces.contains { $0.isEmpty })
-        #expect(alpha.footnote == "Read 2 h 34 min ago. Claude has saved nothing newer.")
+        #expect(alpha.footnote == "Read 2 h 34 min ago. To update, right-click Alpha's Claude icon in the menu bar.")
         // Beta is closed: it saves nothing, and what it read last still stands.
         #expect(cards.last?.meters.map(\.percent) == [99, 42] && cards.last?.room == 1)
         #expect(cards.last?.footnote == "Read 2 h 34 min ago. Open Beta to update.")
