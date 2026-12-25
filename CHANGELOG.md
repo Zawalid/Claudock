@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press
+  Return. Claudock puts your words in that session's own message box and presses its Send button, and you stay in the
+  app you were in. A session that is working takes it as queued. Nothing is sent to a session that is asking you
+  something, to a box that already has words in it, or when two sessions sit side by side; if a message cannot go, the
+  panel comes back with it and says why. macOS asks you to allow Accessibility for this the first time.
+
 ## [0.4.0] - 2026-12-24
 
 - A session panel on ⌥⌘K, from any app: every running Claude Code session across accounts, listed under its project
