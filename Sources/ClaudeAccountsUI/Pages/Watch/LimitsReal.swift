@@ -112,7 +112,7 @@ struct LimitsReal: View {
                 Text(meter?.percent.map { "\($0)%" } ?? "No reading")
                     .font(.system(size: 15, weight: .semibold).monospacedDigit())
                     .foregroundStyle(meter?.percent == nil ? Tone.faint : Tone.text)
-                if let note = meter?.note, meter?.percent != nil, !note.isEmpty {
+                if let note = meter?.note, meter?.percent != nil || meter?.last != nil, !note.isEmpty {
                     Text(note).font(.system(size: 12)).foregroundStyle(Tone.faint).lineLimit(1)
                 }
             }

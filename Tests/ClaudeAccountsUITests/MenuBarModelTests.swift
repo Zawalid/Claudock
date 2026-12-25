@@ -49,6 +49,34 @@ import ClaudeAccountsCore
         #expect(!model.menuBarShowsLimit)
     }
 
+    @Test func anOldNumberIsNotShownAsCurrentAndAnOpenAccountIsNotToldToOpen() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        _ = try box.writeCLIFolders()
+        let now = box.dependencies().now()
+        // Alpha's app is open and has saved nothing for hours. Nobody saw when that window began.
+        try samples(now, [(1600, ["fh": 70, "sd": 49]), (154, ["fh": 99, "sd": 29])])
+            .write(to: box.alphaData.appendingPathComponent("plan-usage-history.json"))
+        try samples(now, [(154, ["fh": 99, "sd": 42])]).write(to: box.betaData.appendingPathComponent("plan-usage-history.json"))
+        let lister = ProbeLister(["1 /usr/sbin/cfprefsd", box.processLine(for: box.alpha)])
+        let model = AppModel(dependencies: box.dependencies(lister: lister))
+        await model.refresh()
+        await model.usageFiles.reload()
+
+        let cards = model.planCards
+        let alpha = try #require(cards.first)
+        #expect(alpha.meters.map(\.percent) == [nil, 29])
+        #expect(alpha.meters.first?.note == "last read 99%")
+        // Only the week is known, which says nothing about the room there is now.
+        #expect(alpha.room == nil)
+        #expect(model.planBest(cards) == nil)
+        #expect(!model.menuBarSpaces.contains { $0.isEmpty })
+        #expect(alpha.footnote == "Read 2 h 34 min ago. Claude has saved nothing newer.")
+        // Beta is closed: it saves nothing, and what it read last still stands.
+        #expect(cards.last?.meters.map(\.percent) == [99, 42] && cards.last?.room == 1)
+        #expect(cards.last?.footnote == "Read 2 h 34 min ago. Open Beta to update.")
+    }
+
     @Test func aFullWindowTurnsTheIconAndALimitMessageGivesTheExactEnd() async throws {
         let box = try UIBox()
         defer { box.cleanup() }

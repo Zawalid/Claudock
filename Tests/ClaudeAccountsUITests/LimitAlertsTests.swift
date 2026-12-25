@@ -8,14 +8,15 @@ import ClaudeAccountsCore
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func card(
-        _ id: String, five: Int?, week: Int?, alert: String? = nil, fiveEnds: Date? = nil, weekEnds: Date? = nil
+        _ id: String, five: Int?, week: Int?, alert: String? = nil, fiveEnds: Date? = nil, weekEnds: Date? = nil,
+        fiveLast: Int? = nil
     ) -> AppModel.PlanCard {
         let known = [five, week].compactMap { $0 }
         return AppModel.PlanCard(
             account: AccountCopy(id: id, label: id.capitalized, badge: String(id.prefix(1)).uppercased(), isDefault: false, dataDir: "/x/\(id)"),
             plan: nil, isOpen: false, alert: alert,
             meters: [
-                AppModel.PlanMeter(label: "5 hours", percent: five, note: "", endsAt: fiveEnds),
+                AppModel.PlanMeter(label: "5 hours", percent: five, note: "", endsAt: fiveEnds, last: fiveLast),
                 AppModel.PlanMeter(label: "Week", percent: week, note: "", endsAt: weekEnds),
             ],
             footnote: "", waiting: 0, action: "Open", disabledReason: nil,
@@ -44,6 +45,14 @@ import ClaudeAccountsCore
         #expect(tracker.alerts(for: [card("alpha", five: 40, week: 91), card("beta", five: 40, week: 10)], now: now).isEmpty)
         #expect(tracker.alerts(for: [card("alpha", five: 40, week: 20), card("beta", five: 40, week: 10)], now: now).isEmpty)
         #expect(tracker.alerts(for: [card("alpha", five: 40, week: 93), card("beta", five: 40, week: 10)], now: now).count == 1)
+    }
+
+    @Test func aNumberGoingOldDoesNotMakeTheSameNearlyFullWindowNewsAgain() {
+        var tracker = LimitAlertTracker()
+        _ = tracker.alerts(for: [card("alpha", five: 40, week: 30)], now: now)
+        #expect(tracker.alerts(for: [card("alpha", five: 92, week: 30)], now: now).count == 1)
+        #expect(tracker.alerts(for: [card("alpha", five: nil, week: 30, fiveLast: 92)], now: now).isEmpty)
+        #expect(tracker.alerts(for: [card("alpha", five: 93, week: 30)], now: now).isEmpty)
     }
 
     @Test func aFullWindowThatStartsOverIsAnnouncedWhenANumberShowsIt() throws {

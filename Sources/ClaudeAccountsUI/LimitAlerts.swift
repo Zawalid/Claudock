@@ -50,6 +50,11 @@ struct LimitAlertTracker {
             var back: [String] = []
             for meter in windows {
                 let previous = before?[meter.label]
+                // A number too old to use says nothing either way: what was known stands.
+                if card.alert == nil, meter.percent == nil, meter.last != nil, let previous, previous.phase != .full {
+                    after[meter.label] = previous
+                    continue
+                }
                 let phase: Phase
                 if card.alert != nil || (meter.percent ?? 0) >= 100 {
                     phase = .full

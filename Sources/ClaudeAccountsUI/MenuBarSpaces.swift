@@ -71,7 +71,7 @@ extension AppModel {
             weekForecast: (week?.percent ?? 100) < 100 ? reading?.weekFullBy.flatMap { Self.forecast($0, now: now) } : nil,
             read: age.map { $0 < 2 ? "read just now" : $0 < 60 ? "read \($0) min ago" : "read \(Words.until($0)) ago" },
             stale: (age ?? 0) >= 30,
-            isEmpty: card.alert == nil && five?.percent == nil && week?.percent == nil
+            isEmpty: card.alert == nil && five?.percent == nil && five?.last == nil && week?.percent == nil
         )
     }
 

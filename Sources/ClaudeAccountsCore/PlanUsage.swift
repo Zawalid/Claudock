@@ -34,12 +34,24 @@ public struct PlanReading: Equatable, Sendable {
         self.weekOpus = weekOpus
         self.weekSonnet = weekSonnet
     }
+
+    /// The 5-hour number cannot be taken for the current one: nobody saw its window begin, so it may be over, and it
+    /// has not been read again for a while. Only for an app that is open, which saves as it goes. A closed one saves
+    /// nothing, and its last number is the best there is.
+    public func fiveHourIsOld(now: Date) -> Bool {
+        guard let fiveHour, fiveHour.resetsAt == nil else { return false }
+        return now.timeIntervalSince(takenAt) >= PlanUsageFile.freshFor
+    }
 }
 
 public enum PlanUsageFile {
     public static let name = "plan-usage-history.json"
     static let sizeLimit = 20_000_000
     static let session: TimeInterval = 5 * 3600
+    /// How long a number whose window has no known end is still taken for the current one.
+    static let freshFor: TimeInterval = 30 * 60
+    /// The app saves a reading every fifteen minutes, often some seconds late: two further apart than this missed one.
+    static let savesWithin: TimeInterval = 17 * 60
     static let weekLength: TimeInterval = 7 * 86_400
 
     private struct Sample: Decodable {
@@ -96,7 +108,9 @@ public enum PlanUsageFile {
 
         if let percent = newest.u["fh"], now.timeIntervalSince(taken) < session {
             var window = PlanReading.Window(percent: percent)
-            if percent > 0, let began = start(of: "fh", in: samples, within: 15 * 60) {
+            // A start more than a window before this reading belongs to an earlier window.
+            if percent > 0, let began = start(of: "fh", in: samples, within: savesWithin),
+               began.addingTimeInterval(session) > taken {
                 window.resetsAt = began.addingTimeInterval(session)
             }
             // Past its own end, the number is of a window that is over.

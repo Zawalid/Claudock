@@ -30,6 +30,8 @@ extension AppModel {
         var note: String
         /// When it starts over, if known.
         var endsAt: Date?
+        /// The number read last, when it is too old to be shown as the current one.
+        var last: Int?
         var id: String { label }
     }
 
@@ -98,6 +100,9 @@ extension AppModel {
             let out = watch.outNow(id, now: now)
             let opus = watch.opusOut(id, now: now)
             let shared = watch.sharedHit(id, now: now)
+            let running = status[id]?.desktopRunning == true && status[id]?.runningUnverified == false
+            // An open app saves as it goes. One that stopped leaves a number that may be of a window already over.
+            let fiveIsOld = running && reading?.fiveHourIsOld(now: now) == true
 
             /// A limit message gives the exact end. For accounts that share conversations it could be another's, so it
             /// only counts once the account's own number says it is full.
@@ -111,6 +116,10 @@ extension AppModel {
                 }
                 guard let window, window.resetsAt.map({ $0 > now }) ?? true else {
                     return PlanMeter(label: label, percent: nil, note: "no recent reading")
+                }
+                if kind == .five, fiveIsOld {
+                    let last = Int(window.percent.rounded())
+                    return PlanMeter(label: label, percent: nil, note: "last read \(last)%", last: last)
                 }
                 let note = window.resetsAt.map { "resets in about \(Self.roughly(Self.minutes(from: now, to: $0)))" } ?? ""
                 return PlanMeter(label: label, percent: Int(window.percent.rounded()), note: note, endsAt: window.resetsAt)
@@ -127,18 +136,20 @@ extension AppModel {
             }
 
             let known = meters.prefix(2).compactMap(\.percent)
-            let room: Int? = out != nil ? 0 : known.max().map { max(0, 100 - $0) }
+            // With the 5-hour number too old to use, only a week that is used up says anything about the room.
+            let unsure = meters.first?.last != nil && (known.max() ?? 0) < 100
+            let room: Int? = out != nil ? 0 : unsure ? nil : known.max().map { max(0, 100 - $0) }
 
             let footnote: String
             if let reading {
                 let age = Self.minutes(from: reading.takenAt, to: now)
                 let when = age < 2 ? "just now" : age < 60 ? "\(age) min ago" : "\(Words.until(age)) ago"
-                footnote = age < 30 ? "Read \(when)" : "Read \(when). Open \(account.label) to update."
+                let next = running ? "Claude has saved nothing newer." : "Open \(account.label) to update."
+                footnote = age < 30 ? "Read \(when)" : "Read \(when). \(next)"
             } else {
                 footnote = "No numbers yet. They appear once \(account.label)'s Claude has been open."
             }
 
-            let running = status[id]?.desktopRunning == true && status[id]?.runningUnverified == false
             return PlanCard(
                 account: account, plan: extra(id).plan, isOpen: summary.isOpen, alert: alert, meters: meters,
                 footnote: footnote, waiting: summary.waitingCount, action: running ? "Show" : "Open",

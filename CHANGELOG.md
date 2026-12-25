@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- The menu could show a 5-hour number from a window that had already ended as if it were current. When an account's
+  Claude is open but has stopped saving its numbers, Claudock now says what it last read, claims no room for it, and no
+  longer asks you to open an app that is already open.
+- Claude saves its numbers every fifteen minutes, often some seconds late, and Claudock then missed when a window had
+  begun. It no longer does.
+- A window seen to begin days earlier could make Claudock drop a fresh 5-hour number.
+
 ## [0.5.0] - 2026-12-25
 
 - Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press

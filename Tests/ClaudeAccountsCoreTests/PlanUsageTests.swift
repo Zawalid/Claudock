@@ -6,10 +6,10 @@ import Testing
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     /// `samples` are (minutes ago, organisation, numbers).
-    private func file(_ samples: [(Int, String, [String: Double])], version: Int = 2) throws -> Data {
+    private func file(_ samples: [(Double, String, [String: Double])], version: Int = 2) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "version": version,
-            "samples": samples.map { ["t": (now.timeIntervalSince1970 - Double($0.0) * 60) * 1000, "org": $0.1, "u": $0.2] as [String: Any] },
+            "samples": samples.map { ["t": (now.timeIntervalSince1970 - $0.0 * 60) * 1000, "org": $0.1, "u": $0.2] as [String: Any] },
         ])
     }
 
@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func aDropOfTheWeekTellsWhenItStartsOverNext() throws {
-        let day = 24 * 60
+        let day = 24.0 * 60
         let data = try file([(6 * day + 60, "o", ["sd": 90]), (6 * day, "o", ["sd": 0]), (1, "o", ["sd": 40])])
 
         let reading = try #require(PlanUsageFile.reading(from: data, now: now))
@@ -45,7 +45,7 @@ import Testing
     }
 
     @Test func aWeekThatKeepsRisingSaysWhenItWouldBeFull() throws {
-        let day = 24 * 60
+        let day = 24.0 * 60
         // Ten points a day over two days, with thirty left.
         let rising = try file([(2 * day, "o", ["sd": 50]), (day, "o", ["sd": 62]), (0, "o", ["sd": 70])])
         let full = try #require(PlanUsageFile.reading(from: rising, now: now)?.weekFullBy)
@@ -59,8 +59,39 @@ import Testing
         #expect(PlanUsageFile.reading(from: ending, now: now)?.weekFullBy == nil)
     }
 
+    @Test func aSaveALittleOverFifteenMinutesLaterStillShowsWhereTheWindowBegan() throws {
+        // The app saves every fifteen minutes, often some seconds late.
+        let data = try file([(135.9, "o", ["fh": 0]), (120, "o", ["fh": 3]), (4, "o", ["fh": 12])])
+
+        let reading = try #require(PlanUsageFile.reading(from: data, now: now))
+
+        #expect(reading.fiveHour == .init(percent: 12, resetsAt: now.addingTimeInterval(180 * 60)))
+    }
+
+    @Test func aStartFromAnEarlierWindowIsNotTakenForThisOne() throws {
+        // A day with no readings between: the start seen back then cannot be of the window read four minutes ago.
+        let data = try file([(1500, "o", ["fh": 0]), (1485, "o", ["fh": 10]), (4, "o", ["fh": 99])])
+
+        let reading = try #require(PlanUsageFile.reading(from: data, now: now))
+
+        #expect(reading.fiveHour == .init(percent: 99))
+    }
+
+    @Test func aNumberIsTooOldToUseOnlyWhenItsWindowWasNeverSeenToBeginAndTimeHasPassed() throws {
+        func reading(_ samples: [(Double, String, [String: Double])]) throws -> PlanReading {
+            try #require(PlanUsageFile.reading(from: try file(samples), now: now))
+        }
+        #expect(try reading([(1600, "o", ["fh": 70]), (154, "o", ["fh": 99])]).fiveHourIsOld(now: now))
+        // Fresh: an open app would not have saved again by now.
+        #expect(try !reading([(29, "o", ["fh": 99])]).fiveHourIsOld(now: now))
+        // A window whose end is known is still that window.
+        #expect(try !reading([(250, "o", ["fh": 0]), (240, "o", ["fh": 3]), (154, "o", ["fh": 60])]).fiveHourIsOld(now: now))
+        // Over five hours old there is no number at all to call old.
+        #expect(try !reading([(301, "o", ["fh": 99])]).fiveHourIsOld(now: now))
+    }
+
     @Test func numbersOfWindowsThatAreOverAreLeftOut() throws {
-        let day = 24 * 60
+        let day = 24.0 * 60
         let old = try #require(PlanUsageFile.reading(from: try file([(8 * day, "o", ["fh": 50, "sd": 50])]), now: now))
         #expect(old.fiveHour == nil && old.week == nil)
 
