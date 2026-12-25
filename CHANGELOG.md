@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press
+  Return. Claudock puts your words in that session's own message box and presses its Send button, and you stay in the
+  app you were in. A session that is working takes it as queued. No message is sent to a session that is asking you
+  something, to a box that already has words in it, or when two sessions sit side by side; if a message cannot go, the
+  panel comes back with it and says why. macOS asks you to allow Accessibility for this the first time.
 - Answer a question from the panel: on a session in the Claude app that asks you to pick one thing, press Tab and then
   the choice's number, or click it. Claudock presses that choice on Claude's own card, only when the card shows the
   same choices, and says why if it could not. Questions only: permissions are still allowed or denied in Claude, and
@@ -11,16 +16,11 @@
   Terminal starts on them straight away. Leave the words out for an empty session.
 - Session alerts, off until you turn them on in Settings, under Notifications: a notification when a session needs
   you, and if you like when one finishes. Clicking it opens the panel on that session.
+- The session panel is no longer empty when nothing is running: under what runs, it lists the ten conversations you
+  used most recently, so after a restart you can go straight back to one with Return.
 - Pin a session to the top of the panel with ⌘⇧P, and unpin it the same way.
 - Two replies ready made: with an empty reply box, ⌘1 sends "Continue" and ⌘2 sends "Commit and push".
 - A finished session lists the files it edited since you last asked it something.
-- The session panel is no longer empty when nothing is running: under what runs, it lists the ten conversations you
-  used most recently, so after a restart you can go straight back to one with Return.
-- Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press
-  Return. Claudock puts your words in that session's own message box and presses its Send button, and you stay in the
-  app you were in. A session that is working takes it as queued. Nothing is sent to a session that is asking you
-  something, to a box that already has words in it, or when two sessions sit side by side; if a message cannot go, the
-  panel comes back with it and says why. macOS asks you to allow Accessibility for this the first time.
 
 ## [0.4.0] - 2026-12-24
 
