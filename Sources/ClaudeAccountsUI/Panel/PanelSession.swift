@@ -67,6 +67,8 @@ struct PanelSession: Identifiable, Equatable, Sendable {
     var note = ""
     var question = ""
     var options: [String] = []
+    /// The call that asks, when one press of a choice answers it; otherwise empty.
+    var askId = ""
     var steps: [LiveTranscript.Step] = []
     var said = ""
     /// The last thing you asked, and what has been said since.
@@ -139,6 +141,7 @@ struct PanelSession: Identifiable, Equatable, Sendable {
             let asked = transcript.pending.last { $0.name == "AskUserQuestion" }
             session.question = asked?.question ?? ""
             session.options = asked?.options ?? []
+            session.askId = asked?.oneAnswer == true ? asked?.id ?? "" : ""
             session.lead = session.question.isEmpty ? "Waits" : "Asks"
             session.line = session.question.isEmpty ? "for your answer" : session.question
         case .working:

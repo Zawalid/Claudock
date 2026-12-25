@@ -2,8 +2,9 @@ import AppKit
 import ApplicationServices
 import ClaudeAccountsCore
 
-/// The message box of the desktop app, reached the way a screen reader reaches it: read, filled, and its own Send
-/// button pressed. No keystrokes and no clipboard. Tests pass a made-up one; only the real app passes `.system`.
+/// The message box and the question card of the desktop app, reached the way a screen reader reaches them: read,
+/// filled, and their own buttons pressed. No keystrokes and no clipboard. Tests pass a made-up one; only the real app
+/// passes `.system`.
 public struct ClaudeWindow: Sendable {
     /// Whether macOS lets this app use it. When not, macOS's own question is shown.
     public var allowed: @MainActor @Sendable () -> Bool
@@ -14,6 +15,10 @@ public struct ClaudeWindow: Sendable {
     /// The app in front.
     public var front: @MainActor @Sendable () -> Int32?
     public var bringForward: @MainActor @Sendable (_ pid: Int32) -> Void
+    /// The question card shown for these desktop sessions. Nil when the window cannot be read.
+    public var question: @Sendable (_ pid: Int32, _ records: Set<String>) async -> AnswerScreen?
+    /// Presses one choice of the card, when its choices are still these.
+    public var choose: @Sendable (_ index: Int, _ labels: [String], _ pid: Int32, _ records: Set<String>) async -> Void
 
     public init(
         allowed: @escaping @MainActor @Sendable () -> Bool,
@@ -21,10 +26,13 @@ public struct ClaudeWindow: Sendable {
         write: @escaping @Sendable (String, Int32, Set<String>) async -> Void,
         press: @escaping @Sendable (Int32, Set<String>) async -> Void,
         front: @escaping @MainActor @Sendable () -> Int32?,
-        bringForward: @escaping @MainActor @Sendable (Int32) -> Void
+        bringForward: @escaping @MainActor @Sendable (Int32) -> Void,
+        question: @escaping @Sendable (Int32, Set<String>) async -> AnswerScreen? = { _, _ in nil },
+        choose: @escaping @Sendable (Int, [String], Int32, Set<String>) async -> Void = { _, _, _, _ in }
     ) {
         self.allowed = allowed; self.look = look; self.write = write; self.press = press
         self.front = front; self.bringForward = bringForward
+        self.question = question; self.choose = choose
     }
 
     /// Nothing is read and nothing is ever sent.
@@ -40,12 +48,15 @@ public struct ClaudeWindow: Sendable {
         front: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         bringForward: { pid in
             _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost" as CFString, true as CFBoolean)
-        }
+        },
+        question: { pid, records in await ClaudeElements.question(pid, records) },
+        choose: { index, labels, pid, records in await ClaudeElements.choose(index, labels, pid, records) }
     )
 }
 
-/// The app's accessibility tree. The labels looked for are the ones the desktop app writes: "Prompt" on its
-/// message box and "Send" on the button beside it. Each call reads the window again, away from the main actor.
+/// The app's accessibility tree. What is looked for is what the desktop app writes: "Prompt" on its message box,
+/// "Send" on the button beside it, and the class names of a question card's choices and of its box for another
+/// answer. Each call reads the window again, away from the main actor.
 private enum ClaudeElements {
     private struct Window {
         /// The message boxes of the window showing one of the sessions, each with the elements above it.
@@ -85,6 +96,94 @@ private enum ClaudeElements {
     static func press(_ pid: Int32, _ records: Set<String>) async {
         guard let only = box(pid, records), let button = send(beside: only.above) else { return }
         _ = AXUIElementPerformAction(button, "AXPress" as CFString)
+    }
+
+    /// A question card: the list its choices are in, and the choices in order.
+    private struct Card {
+        var list: AXUIElement
+        var rows: [AXUIElement]
+    }
+
+    @concurrent
+    static func question(_ pid: Int32, _ records: Set<String>) async -> AnswerScreen? {
+        let app = application(pid)
+        for attempt in 0..<8 {
+            guard let windows = value(app, "AXWindows") as? [AXUIElement] else { return nil }
+            var addresses = 0
+            for window in windows {
+                guard let seen = cards(window, records, addresses: &addresses) else { continue }
+                guard seen.cards.count == 1, let card = seen.cards.first else {
+                    return AnswerScreen(shows: true, cards: seen.cards.count)
+                }
+                let chosen = card.rows.indices.filter { value(card.rows[$0], "AXValue") as? Int == 1 }
+                return AnswerScreen(shows: true, cards: 1, choices: card.rows.map(name), chosen: chosen, typed: seen.typed)
+            }
+            if addresses > 0 || windows.isEmpty || attempt == 7 { break }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        return AnswerScreen(shows: false)
+    }
+
+    @concurrent
+    static func choose(_ index: Int, _ labels: [String], _ pid: Int32, _ records: Set<String>) async {
+        var addresses = 0
+        for window in value(application(pid), "AXWindows") as? [AXUIElement] ?? [] {
+            guard let seen = cards(window, records, addresses: &addresses) else { continue }
+            guard seen.cards.count == 1, let card = seen.cards.first, card.rows.indices.contains(index),
+                  choicesMatch(card.rows.map(name), labels)
+            else { return }
+            _ = AXUIElementPerformAction(card.rows[index], "AXPress" as CFString)
+            return
+        }
+    }
+
+    /// Nil when the window does not show one of the sessions.
+    private static func cards(
+        _ window: AXUIElement, _ records: Set<String>, addresses: inout Int
+    ) -> (cards: [Card], typed: String)? {
+        var shows = false
+        var found: [Card] = []
+        var typed = ""
+        walk(window) { element, above in
+            switch value(element, "AXRole") as? String {
+            case "AXWebArea":
+                guard let url = value(element, "AXURL") as? URL else { return }
+                addresses += 1
+                if showsSession(url, among: records) { shows = true }
+            case "AXCheckBox", "AXRadioButton":
+                guard classes(element).contains("cds-question-row"),
+                      let list = above.last(where: { value($0, "AXRole") as? String == "AXList" }) ?? above.last
+                else { return }
+                if let index = found.firstIndex(where: { CFEqual($0.list, list) }) {
+                    found[index].rows.append(element)
+                } else {
+                    found.append(Card(list: list, rows: [element]))
+                }
+            case "AXTextArea":
+                if classes(element).contains("cds-question-field"), !held(element).isEmpty { typed = held(element) }
+            default:
+                break
+            }
+        }
+        return shows ? (found, typed) : nil
+    }
+
+    private static func classes(_ element: AXUIElement) -> [String] {
+        value(element, "AXDOMClassList") as? [String] ?? []
+    }
+
+    /// What a control is called: its title or description, or else the words in it.
+    private static func name(_ element: AXUIElement) -> String {
+        for attribute in ["AXTitle", "AXDescription"] {
+            if let text = value(element, attribute) as? String, !text.isEmpty { return text }
+        }
+        var words: [String] = []
+        walk(element) { child, _ in
+            if value(child, "AXRole") as? String == "AXStaticText", let text = value(child, "AXValue") as? String {
+                words.append(text)
+            }
+        }
+        return words.joined(separator: " ")
     }
 
     private static func application(_ pid: Int32) -> AXUIElement {
@@ -161,7 +260,8 @@ private enum ClaudeElements {
             seen += 1
             visit(element, above)
             guard above.count < 80, let children = value(element, "AXChildren") as? [AXUIElement] else { continue }
-            for child in children { stack.append((child, above + [element])) }
+            // In the order they are in: a choice is pressed by its place.
+            for child in children.reversed() { stack.append((child, above + [element])) }
         }
     }
 }

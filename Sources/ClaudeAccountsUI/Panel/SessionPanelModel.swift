@@ -46,6 +46,10 @@ final class SessionPanelModel {
     /// The reply on its way. One at a time: two would write over each other in Claude's box.
     @ObservationIgnored private(set) var delivery: Task<Void, Never>?
     private var sending = false
+    /// The keyboard is on the choices of the chosen session's question.
+    private(set) var answering = false
+    /// The choice Return would press.
+    private(set) var answerIndex = 0
     /// Set while a new session is being written.
     private(set) var composer: PanelComposer?
     /// What that session is to do, kept while the panel is away.
@@ -84,6 +88,7 @@ final class SessionPanelModel {
         message = nil
         showsNumbers = false
         replying = false
+        answering = false
         composer = nil
         openings += 1
         looked = [:]
@@ -138,6 +143,7 @@ final class SessionPanelModel {
         for project in app.live.sessions.map(\.project) where !projects.contains(project) { projects.append(project) }
         // The session being written to may have ended or started asking. The keyboard never moves to another one.
         if replying, panel.selected != chosen || !takesReply { replying = false }
+        if answering, panel.selected != chosen || !takesAnswer { answering = false }
         lookAtSelected()
     }
 
@@ -230,6 +236,7 @@ final class SessionPanelModel {
 
     private func selectionChanged() {
         replying = false
+        answering = false
         lookAtSelected()
     }
 
@@ -298,6 +305,44 @@ final class SessionPanelModel {
         }
     }
 
+    // MARK: Answering
+
+    var takesAnswer: Bool { selected.map(app.takesAnswer) ?? false }
+
+    /// Presses a choice of the chosen session's question. As with a reply, the panel goes away at once and comes back
+    /// only if the question was not answered.
+    func pick(_ index: Int) {
+        guard let session = selected, app.takesAnswer(session), session.options.indices.contains(index) else { return }
+        let id = session.id
+        guard !sending else {
+            message = "Still sending the last one."
+            return
+        }
+        guard app.dependencies.claudeWindow.allowed() else {
+            replyProblems[id] = "Allow \(Brand.productName) under System Settings, Privacy & Security, Accessibility, then choose again."
+            return
+        }
+        sending = true
+        replyProblems[id] = nil
+        answering = false
+        dismiss()
+        delivery = Task { [weak self] in
+            guard let self else { return }
+            let report = await app.sendAnswer(index, to: session)
+            sending = false
+            switch report {
+            case .sent:
+                break
+            case .unconfirmed:
+                announce("Could not confirm your answer to \(session.title) arrived. Check it in Claude.")
+            case .failed(let why):
+                replyProblems[id] = why
+                reopen(id)
+                if panel.selected != id || !takesAnswer { message = why }
+            }
+        }
+    }
+
     static let quickReplies = ["Continue", "Commit and push"]
 
     /// Sends one of the usual replies, when nothing is written that it would replace.
@@ -331,6 +376,7 @@ final class SessionPanelModel {
             return
         }
         menu = wanted
+        answering = false
         menuQuery = ""
         menuIndex = wanted == .accounts ? accountChoices.firstIndex(of: composer?.account ?? panel.account) ?? 0 : 0
     }
@@ -384,26 +430,37 @@ final class SessionPanelModel {
             case .actions: menuIndex = max(0, min(choices.count - 1, menuIndex + step))
             case .accounts: menuIndex = max(0, min(accountChoices.count - 1, menuIndex + step))
             case nil:
-                panel.move(step)
-                selectionChanged()
+                if answering {
+                    answerIndex = max(0, min((selected?.options.count ?? 1) - 1, answerIndex + step))
+                } else {
+                    panel.move(step)
+                    selectionChanged()
+                }
             }
         case .run:
             switch menu {
             case .actions: if choices.indices.contains(menuIndex) { run(choices[menuIndex].action) }
             case .accounts: if accountChoices.indices.contains(menuIndex) { choose(account: accountChoices[menuIndex]) }
-            case nil: if replying { sendReply() } else { run(.open) }
+            case nil:
+                if replying { sendReply() } else if answering { pick(answerIndex) } else { run(.open) }
             }
         case .reply:
-            if replying {
+            if replying || answering {
                 replying = false
+                answering = false
             } else if menu == nil, takesReply {
                 replying = true
+            } else if menu == nil, takesAnswer {
+                answering = true
+                answerIndex = 0
             }
         case .terminal: run(.other)
         case .continueElsewhere: run(.continueElsewhere)
         case .back:
             if replying {
                 replying = false
+            } else if answering {
+                answering = false
             } else if menu != nil {
                 menu = nil
             } else if !query.isEmpty {
@@ -438,6 +495,7 @@ final class SessionPanelModel {
         menu = nil
         message = nil
         replying = false
+        answering = false
         showsNumbers = false
         readEarlier()
         let folders = Self.projectFolders(preferred: selected?.folder, sessions: app.live.sessions + earlier) { app.folderExists($0) }

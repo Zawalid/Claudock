@@ -200,6 +200,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         if (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         if state.composer != nil { return takeWhileComposing(event, flags) }
         if state.replying { return takeWhileReplying(event, flags) }
+        if state.answering, !flags.contains(.command) { return takeWhileAnswering(event) }
         guard !flags.contains(.control), !flags.contains(.option),
               let key = PanelKey.from(
                   keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
@@ -243,6 +244,24 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         default: return false
         }
         return window?.firstResponder?.tryToPerform(action, with: nil) ?? false
+    }
+
+    /// On a question's choices: a number presses one, the arrows and Return do too, and no letter reaches the search.
+    private func takeWhileAnswering(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 36, 76: return state.handle(.run)
+        case 53: return state.handle(.back)
+        case 48: return state.handle(.reply)
+        case 126: return state.handle(.up)
+        case 125: return state.handle(.down)
+        default:
+            // By the key's place, so it works where the top row types other signs. Holding it never answers twice.
+            if !event.isARepeat,
+               case .jump(let number)? = PanelKey.from(keyCode: event.keyCode, characters: nil, command: true, shift: false) {
+                state.pick(number - 1)
+            }
+            return true
+        }
     }
 
     /// The reply box takes every key but the ones that send it or leave it.

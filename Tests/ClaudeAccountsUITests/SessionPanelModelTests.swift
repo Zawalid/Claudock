@@ -243,6 +243,10 @@ private final class FakeClaude: @unchecked Sendable {
     var records: Set<String> = []
     var broughtForward: [Int32] = []
     var onPress: (String) -> Void = { _ in }
+    /// The question card on screen, and the choices pressed on it.
+    var card = AnswerScreen(shows: true, cards: 1, choices: ["Keep it The one there now", "Replace it"])
+    var picked: [Int] = []
+    var onPick: (Int) -> Void = { _ in }
 
     var window: ClaudeWindow {
         ClaudeWindow(
@@ -266,7 +270,15 @@ private final class FakeClaude: @unchecked Sendable {
                 self.screen.text = ""
             },
             front: { self.front },
-            bringForward: { self.broughtForward.append($0) }
+            bringForward: { self.broughtForward.append($0) },
+            question: { _, records in
+                self.records = records
+                return self.card
+            },
+            choose: { index, _, _, _ in
+                self.picked.append(index)
+                self.onPick(index)
+            }
         )
     }
 }
@@ -860,5 +872,124 @@ private func listedConversation(_ cli: String, _ title: String, minutesAgo: Int)
         #expect(folders == ["/w/a", "/w/b", "/w/c"])
         let many = (1...20).map { used("/w/\($0)", ago: TimeInterval($0)) }
         #expect(SessionPanelModel.projectFolders(preferred: nil, sessions: many) { _ in true }.count == 12)
+    }
+}
+
+// MARK: Answering
+
+private let choosing = "44444444-2222-3333-4444-555555555555"
+
+/// The panel with one more session, asking a question in Beta's Claude app, with a made-up card to answer on.
+@MainActor
+private func asking(_ claude: FakeClaude, several: Bool = false) async throws -> (Panel, After) {
+    let panel = try await Panel(claude: claude.window)
+    let config = panel.box.home.appendingPathComponent(".claude", isDirectory: true)
+    try Panel.record(70, choosing, in: config, cwd: panel.box.home.path, status: "waiting", waitingFor: "your answer", ago: 30)
+    var question: [String: Any] = ["question": "Keep the old file?", "options": [["label": "Keep it"], ["label": "Replace it"]]]
+    question["multiSelect"] = several
+    try Panel.transcript(choosing, in: config, [
+        ["type": "custom-title", "customTitle": "Old file"],
+        ["type": "assistant", "message": ["id": "q", "content": [["type": "tool_use", "id": "q1", "name": "AskUserQuestion", "input": ["questions": [question]]]]]],
+    ])
+    try panel.box.addSession("choosing", to: panel.box.betaSessions, cli: choosing)
+    let file = config.appendingPathComponent("projects/-tmp-shop/\(choosing).jsonl")
+    claude.onPick = { _ in
+        let line: [String: Any] = ["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": "q1", "content": "ok"]]]]
+        guard let data = try? JSONSerialization.data(withJSONObject: line), let handle = try? FileHandle(forWritingTo: file) else { return }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: data + Data("\n".utf8))
+        try? handle.close()
+    }
+    await panel.app.live.read()
+    panel.state.opened()
+    let after = After()
+    panel.state.reopen = { id in
+        after.reopened.append(id)
+        panel.state.opened()
+        panel.state.reveal(id)
+    }
+    panel.state.announce = { after.announced.append($0) }
+    panel.state.select(choosing)
+    return (panel, after)
+}
+
+@MainActor
+@Suite struct AnswerFromPanelTests {
+    @Test func onlyOneChoiceToMakeInTheClaudeAppIsAnsweredHere() async throws {
+        let (panel, _) = try await asking(FakeClaude())
+        defer { panel.box.cleanup() }
+        #expect(panel.state.takesAnswer)
+        #expect(!panel.state.takesReply)
+
+        let (other, _) = try await asking(FakeClaude(), several: true)
+        defer { other.box.cleanup() }
+        #expect(!other.state.takesAnswer)
+        _ = other.state.handle(.reply)
+        #expect(!other.state.answering)
+    }
+
+    @Test func tabGoesToTheChoicesAndANumberAnswers() async throws {
+        let claude = FakeClaude()
+        let (panel, after) = try await asking(claude)
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.reply)
+        #expect(panel.state.answering && !panel.state.replying && claude.picked.isEmpty)
+        panel.state.pick(1)
+        await panel.state.delivery?.value
+        #expect(claude.picked == [1])
+        #expect(panel.sent.closed == 1)
+        #expect(after.reopened.isEmpty && after.announced.isEmpty && !panel.state.answering)
+    }
+
+    @Test func theArrowsMoveAmongTheChoicesAndReturnAnswers() async throws {
+        let claude = FakeClaude()
+        let (panel, _) = try await asking(claude)
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.reply)
+        _ = panel.state.handle(.down)
+        _ = panel.state.handle(.down)
+        #expect(panel.state.answerIndex == 1 && panel.state.selected?.id == choosing)
+        _ = panel.state.handle(.up)
+        _ = panel.state.handle(.run)
+        await panel.state.delivery?.value
+        #expect(claude.picked == [0])
+    }
+
+    @Test func escLeavesTheChoicesAndNothingIsPressed() async throws {
+        let claude = FakeClaude()
+        let (panel, _) = try await asking(claude)
+        defer { panel.box.cleanup() }
+        _ = panel.state.handle(.reply)
+        _ = panel.state.handle(.back)
+        #expect(!panel.state.answering && panel.sent.closed == 0 && claude.picked.isEmpty)
+        // A choice that is not there does nothing.
+        panel.state.pick(2)
+        #expect(panel.state.delivery == nil)
+        // Choosing another row leaves them too.
+        _ = panel.state.handle(.reply)
+        panel.state.select(ask)
+        #expect(!panel.state.answering)
+    }
+
+    @Test func otherChoicesInClaudeBringThePanelBackWithTheReason() async throws {
+        let claude = FakeClaude()
+        claude.card.choices = ["Keep it", "Delete it"]
+        let (panel, after) = try await asking(claude)
+        defer { panel.box.cleanup() }
+        panel.state.pick(0)
+        await panel.state.delivery?.value
+        #expect(claude.picked.isEmpty)
+        #expect(after.reopened == [choosing])
+        #expect(panel.state.replyProblem == "Claude's choices are not the ones shown here. Answer in Claude.")
+    }
+
+    @Test func withoutAccessibilityItSaysWhereToAllowItAndStaysOpen() async throws {
+        let claude = FakeClaude()
+        claude.trusted = false
+        let (panel, _) = try await asking(claude)
+        defer { panel.box.cleanup() }
+        panel.state.pick(0)
+        #expect(panel.sent.closed == 0 && claude.picked.isEmpty)
+        #expect(panel.state.replyProblem?.contains("Accessibility") == true)
     }
 }

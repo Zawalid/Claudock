@@ -14,10 +14,15 @@ public struct LiveTranscript: Equatable, Sendable {
         public var note: String
         public var question: String
         public var options: [String]
+        /// One question with one choice to make, so pressing a choice is the whole answer.
+        public var oneAnswer: Bool
 
-        public init(id: String, name: String, command: String = "", note: String = "", question: String = "", options: [String] = []) {
+        public init(
+            id: String, name: String, command: String = "", note: String = "", question: String = "", options: [String] = [],
+            oneAnswer: Bool = false
+        ) {
             self.id = id; self.name = name; self.command = command; self.note = note
-            self.question = question; self.options = options
+            self.question = question; self.options = options; self.oneAnswer = oneAnswer
         }
     }
 
@@ -168,9 +173,13 @@ public struct LiveTranscript: Equatable, Sendable {
         let target = input["command"] ?? input["file_path"] ?? input["notebook_path"] ?? input["pattern"] ?? input["url"] ?? input["query"]
         call.command = String((target as? String ?? "").prefix(2000))
         call.note = input["description"] as? String ?? ""
-        if let question = (input["questions"] as? [[String: Any]])?.first {
+        let questions = input["questions"] as? [[String: Any]] ?? []
+        if let question = questions.first {
             call.question = question["question"] as? String ?? ""
-            call.options = (question["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+            let choices = question["options"] as? [[String: Any]] ?? []
+            call.options = choices.compactMap { $0["label"] as? String }
+            call.oneAnswer = questions.count == 1 && question["multiSelect"] as? Bool != true
+                && !choices.isEmpty && call.options.count == choices.count
         }
         pending.append(call)
         plan(id, name: name, input: input)

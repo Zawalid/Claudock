@@ -138,6 +138,21 @@ private func answer(_ tokens: (Int, Int, Int), model: String = "claude-opus-5-6"
         #expect(transcript.pending.first?.options == ["A", "B"])
     }
 
+    @Test func onePressAnswersOnlyOneQuestionWithOneChoiceToMake() {
+        func pending(_ questions: [[String: Any]]) -> Bool? {
+            read([calls("AskUserQuestion", ["questions": questions])]).pending.first?.oneAnswer
+        }
+        let one: [String: Any] = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
+        var several = one
+        several["multiSelect"] = true
+        #expect(pending([one]) == true)
+        #expect(pending([several]) == false)
+        #expect(pending([one, one]) == false)
+        #expect(pending([["question": "Which?"]]) == false)
+        // A choice without a name cannot be told from another, so none of them is pressed.
+        #expect(pending([["question": "Which?", "options": [["label": "A"], ["value": "b"]]]]) == false)
+    }
+
     @Test func yourNextMessageEndsWhatWasPending() {
         let transcript = read([calls("Bash", ["command": "ls"]), you("[Request interrupted by user]")])
         #expect(transcript.pending.isEmpty)

@@ -478,18 +478,26 @@ private struct PanelDetail: View {
                 plan
                 if asked { youAsked(session.asked) }
             case .question:
+                let pressable = state.app.takesAnswer(session)
                 if !session.question.isEmpty { textCard(session.question, lines: 5).padding(.top, 12) }
-                ForEach(Array(session.options.prefix(4).enumerated()), id: \.offset) { _, option in
-                    HStack(spacing: 10) {
-                        Circle().strokeBorder(PanelInk.faint, lineWidth: 1.3).frame(width: 12, height: 12)
-                        Text(option).font(.system(size: 12.5)).lineLimit(1)
+                ForEach(Array(session.options.prefix(4).enumerated()), id: \.offset) { index, option in
+                    if pressable {
+                        Button { state.pick(index) } label: { choice(option, number: index + 1, lit: state.answering && state.answerIndex == index) }
+                            .buttonStyle(.plain)
+                    } else {
+                        choice(option, number: nil, lit: false)
                     }
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(PanelCard())
-                    .padding(.top, 6)
                 }
-                hint(answerIn)
+                if pressable {
+                    hint(state.answering ? "Press its number, or Return for the marked one." : "Press Tab to answer, or click a choice.")
+                    if let problem = state.replyProblem {
+                        Text(problem).font(.system(size: 12)).foregroundStyle(PanelInk.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 3).padding(.top, 6)
+                    }
+                } else {
+                    hint(answerIn)
+                }
                 if asked { youAsked(session.asked) }
             case .working, .background:
                 if asked { youAsked(session.asked) }
@@ -510,6 +518,23 @@ private struct PanelDetail: View {
                 filesEdited(edited)
             }
         }
+    }
+
+    /// One choice of a question, with its number when it can be pressed from here.
+    private func choice(_ words: String, number: Int?, lit: Bool) -> some View {
+        HStack(spacing: 10) {
+            Circle().strokeBorder(lit ? Tone.accent : PanelInk.faint, lineWidth: 1.3).frame(width: 12, height: 12)
+            Text(words).font(.system(size: 12.5)).lineLimit(1)
+            Spacer(minLength: 0)
+            if let number, state.answering { PanelKeycaps(keys: ["\(number)"]) }
+        }
+        .padding(.horizontal, 13)
+        .frame(minHeight: 34)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(PanelCard())
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tone.accentLine, lineWidth: lit ? 1.5 : 0))
+        .contentShape(Rectangle())
+        .padding(.top, 6)
     }
 
     @ViewBuilder private func youAsked(_ text: String) -> some View {
@@ -829,6 +854,9 @@ private struct PanelActionBar: View {
             if state.composer != nil {
                 button("Start", keys: ["↵"], strong: true, lit: false) { state.start() }
                 button("Back to the list", keys: ["esc"], strong: false, lit: false) { state.closeComposer() }
+            } else if state.answering {
+                button("Answer", keys: ["↵"], strong: true, lit: false) { state.pick(state.answerIndex) }
+                button("Back to the list", keys: ["esc"], strong: false, lit: false) { _ = state.handle(.back) }
             } else if state.replying {
                 button("Send", keys: ["↵"], strong: true, lit: false) { state.sendReply() }
                     .opacity(state.draft.isEmpty ? 0.5 : 1)

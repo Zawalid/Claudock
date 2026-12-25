@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Answer a question from the panel: on a session in the Claude app that asks you to pick one thing, press Tab and then
+  the choice's number, or click it. Claudock presses that choice on Claude's own card, only when the card shows the
+  same choices, and says why if it could not. Questions only: permissions are still allowed or denied in Claude, and
+  so are questions with several answers to tick or several parts.
 - Start a session from the panel: ⌘N asks what Claude should do, in which folder and in which account, starting with
   the account that has the most room. The Claude app opens with your words written in, for you to press Return;
   Terminal starts on them straight away. Leave the words out for an empty session.
