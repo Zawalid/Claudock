@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 - Reply from the session panel: with a session that is open in the Claude app chosen, press Tab, write, and press
   Return. Claudock puts your words in that session's own message box and presses its Send button, and you stay in the
   app you were in. A session that is working takes it as queued. No message is sent to a session that is asking you
