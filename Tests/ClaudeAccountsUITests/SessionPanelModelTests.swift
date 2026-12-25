@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import ClaudeAccountsCore
 @testable import ClaudeAccountsUI
@@ -51,6 +53,7 @@ private struct Panel {
             process(7, "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
             process(60, parent: 7, "/usr/local/bin/claude", terminal: "/dev/ttys001"),
             process(70, parent: 9, "/x/claude.app/Contents/MacOS/claude"),
+            process(71, parent: 9, "/x/claude.app/Contents/MacOS/claude"),
         ])
         let sent = Sent()
         deps.desktop = DesktopLinker(
@@ -356,5 +359,229 @@ private func replying(_ claude: FakeClaude) async throws -> Panel {
             return
         }
         #expect(claude.written.isEmpty)
+    }
+}
+
+/// What the panel said once it was gone, and where it was opened again.
+@MainActor
+private final class After {
+    var reopened: [String] = []
+    var announced: [String] = []
+}
+
+@MainActor
+@Suite struct ReplyBoxTests {
+    private func open(_ claude: FakeClaude) async throws -> (Panel, After) {
+        let panel = try await replying(claude)
+        let after = After()
+        panel.state.reopen = { id in
+            after.reopened.append(id)
+            panel.state.opened()
+            panel.state.reveal(id)
+        }
+        panel.state.announce = { after.announced.append($0) }
+        panel.state.select(done)
+        return (panel, after)
+    }
+
+    @Test func tabIsTheKeyThatGoesIntoTheBox() {
+        #expect(PanelKey.from(keyCode: 48, characters: "\t", command: false, shift: false) == .reply)
+        #expect(PanelKey.from(keyCode: 48, characters: "\t", command: true, shift: false) == nil)
+    }
+
+    @Test func tabGoesInAndEscComesOutKeepingTheWords() async throws {
+        let (panel, _) = try await open(FakeClaude())
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        #expect(panel.state.replying)
+        panel.state.draft = "Add the date"
+        panel.state.handle(.back)
+        #expect(!panel.state.replying)
+        #expect(panel.state.draft == "Add the date")
+        #expect(panel.sent.closed == 0)
+
+        panel.state.handle(.reply)
+        panel.state.select(ask)
+        #expect(!panel.state.replying)
+        // It waits for permission, so there is no box to go into.
+        panel.state.handle(.reply)
+        #expect(!panel.state.replying)
+        panel.state.select(done)
+        #expect(panel.state.draft == "Add the date")
+    }
+
+    @Test func returnSendsAndThePanelGetsOutOfTheWay() async throws {
+        let claude = FakeClaude()
+        let (panel, after) = try await open(claude)
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "Add the date\n"
+        panel.state.handle(.run)
+        #expect(panel.sent.closed == 1)
+        await panel.state.delivery?.value
+        #expect(claude.written == ["Add the date"])
+        #expect(panel.state.drafts[done] == nil)
+        #expect(panel.state.replyProblem == nil)
+        #expect(after.reopened.isEmpty)
+    }
+
+    @Test func aReplyThatCannotGoBringsThePanelBackWithTheWordsAndTheReason() async throws {
+        let claude = FakeClaude()
+        claude.screen.text = "half a thought"
+        let (panel, after) = try await open(claude)
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "hi"
+        panel.state.handle(.run)
+        await panel.state.delivery?.value
+        #expect(after.reopened == [done])
+        #expect(panel.state.draft == "hi")
+        #expect(panel.state.replyProblem == ReplyRefusal.draft.sentence)
+        panel.state.draft = "hi again"
+        #expect(panel.state.replyProblem == nil)
+    }
+
+    @Test func anUnconfirmedReplyIsSaidAndKept() async throws {
+        let claude = FakeClaude()
+        let (panel, after) = try await open(claude)
+        defer { panel.box.cleanup() }
+        claude.onPress = { _ in }
+        panel.state.handle(.reply)
+        panel.state.draft = "hi"
+        panel.state.handle(.run)
+        await panel.state.delivery?.value
+        #expect(after.announced.count == 1)
+        #expect(after.reopened.isEmpty)
+        #expect(panel.state.draft == "hi")
+    }
+
+    @Test func withoutThePermissionThePanelStaysAndSaysWhatToAllow() async throws {
+        let claude = FakeClaude()
+        claude.trusted = false
+        let (panel, _) = try await open(claude)
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "hi"
+        panel.state.handle(.run)
+        #expect(panel.sent.closed == 0)
+        #expect(panel.state.replyProblem?.contains("Accessibility") == true)
+        #expect(claude.written.isEmpty)
+    }
+
+    @Test func aSecondReturnWhileOneIsGoingSendsNothingMore() async throws {
+        let claude = FakeClaude()
+        let (panel, _) = try await open(claude)
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "hi"
+        panel.state.handle(.run)
+        panel.state.handle(.reply)
+        panel.state.handle(.run)
+        await panel.state.delivery?.value
+        #expect(claude.presses == [9])
+    }
+
+    @Test func aSessionThatEndsUnderTheBoxDoesNotHandTheKeyboardToAnother() async throws {
+        let (panel, _) = try await open(FakeClaude())
+        defer { panel.box.cleanup() }
+        let other = "44444444-2222-3333-4444-555555555555"
+        let config = panel.box.home.appendingPathComponent(".claude", isDirectory: true)
+        try Panel.record(71, other, in: config, cwd: panel.box.home.path, status: "idle", ago: 60)
+        await panel.app.live.read()
+        panel.state.refreshed()
+        panel.state.handle(.reply)
+        try FileManager.default.removeItem(at: config.appendingPathComponent("sessions/70.json"))
+        await panel.app.live.read()
+        panel.state.refreshed()
+        // The list moved on to the other one, which takes replies too.
+        #expect(panel.state.panel.selected == other)
+        #expect(!panel.state.replying)
+    }
+
+    @Test func aReplyToASessionThatStartedAskingSaysWhyWithoutABox() async throws {
+        let claude = FakeClaude()
+        let (panel, after) = try await open(claude)
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        panel.state.draft = "hi"
+        // It starts asking after the panel's last reading.
+        try Panel.record(
+            70, done, in: panel.box.home.appendingPathComponent(".claude", isDirectory: true), cwd: panel.box.home.path,
+            status: "waiting", waitingFor: "permission prompt", ago: 1
+        )
+        panel.state.handle(.run)
+        await panel.state.delivery?.value
+        #expect(claude.written.isEmpty)
+        #expect(after.reopened == [done])
+        #expect(!panel.state.takesReply)
+        #expect(panel.state.message == ReplyRefusal.asking.sentence)
+        #expect(panel.state.draft == "hi")
+    }
+
+    @Test func aSessionThatStartsAskingTakesTheKeyboardBack() async throws {
+        let (panel, _) = try await open(FakeClaude())
+        defer { panel.box.cleanup() }
+        panel.state.handle(.reply)
+        try Panel.record(
+            70, done, in: panel.box.home.appendingPathComponent(".claude", isDirectory: true), cwd: panel.box.home.path,
+            status: "waiting", waitingFor: "permission prompt", ago: 1
+        )
+        await panel.app.live.read()
+        panel.state.refreshed()
+        #expect(!panel.state.replying)
+    }
+}
+
+/// The panel drawn in a window that is never shown, to see where the keyboard really goes.
+@MainActor
+@Suite(.serialized) struct ReplyFocusTests {
+    /// What the field with the keyboard holds, waiting a little for SwiftUI to move it where expected.
+    private func typing(_ window: NSWindow, until expected: String) async throws -> String? {
+        var held: String?
+        for turn in 0..<60 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            held = (window.firstResponder as? NSTextView)?.string
+            // A few turns first, so a keyboard that is about to move away is not counted.
+            if turn >= 5, held == expected { break }
+        }
+        return held
+    }
+
+    private func window(_ state: SessionPanelModel) -> NSWindow {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: SessionPanelView(state: state))
+        host.frame = CGRect(origin: .zero, size: SessionPanelView.size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        return window
+    }
+
+    @Test func tabPutsTheKeyboardInTheBoxAndEscGivesItBack() async throws {
+        let panel = try await replying(FakeClaude())
+        defer { panel.box.cleanup() }
+        panel.state.select(done)
+        panel.state.draft = "a reply"
+        let window = window(panel.state)
+        #expect(try await typing(window, until: "") == "")
+        panel.state.handle(.reply)
+        #expect(try await typing(window, until: "a reply") == "a reply")
+        #expect(panel.state.replying)
+        panel.state.handle(.back)
+        #expect(try await typing(window, until: "") == "")
+    }
+
+    /// What the controller does after a reply that could not go: a new window, the session, then into the box.
+    @Test func aPanelBroughtBackForAFailedReplyIsInTheBox() async throws {
+        let panel = try await replying(FakeClaude())
+        defer { panel.box.cleanup() }
+        panel.state.select(done)
+        panel.state.draft = "a reply"
+        panel.state.opened()
+        let window = window(panel.state)
+        panel.state.reveal(done)
+        panel.state.handle(.reply)
+        #expect(try await typing(window, until: "a reply") == "a reply")
+        #expect(panel.state.replying)
     }
 }

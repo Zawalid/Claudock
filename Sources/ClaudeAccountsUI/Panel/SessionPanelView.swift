@@ -124,16 +124,25 @@ private struct PanelSearchRow: View {
         }
         .padding(.leading, 19).padding(.trailing, 14).padding(.top, 2)
         .frame(height: 62)
-        .onAppear { focused = true }
-        .onChange(of: state.openings) { focused = true }
+        // Not when the panel comes back on the reply box.
+        .onAppear { if !state.replying { focused = true } }
+        .onChange(of: state.openings) { if !state.replying { focused = true } }
         .onChange(of: state.menu) { _, menu in
             guard menu != .actions else { return }
-            focused = true
-            // A field that takes the keyboard back selects its words; the next letter would replace them.
-            Task {
-                try? await Task.sleep(for: .milliseconds(30))
-                (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
-            }
+            takeBack()
+        }
+        .onChange(of: state.replying) { _, replying in
+            guard !replying else { return }
+            takeBack()
+        }
+    }
+
+    private func takeBack() {
+        focused = true
+        // A field that takes the keyboard back selects its words; the next letter would replace them.
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
         }
     }
 
@@ -391,7 +400,12 @@ private struct PanelDetail: View {
                 .padding(.top, 2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
-            information
+            if state.app.takesReply(session) {
+                facts
+                PanelReplyBox(state: state)
+            } else {
+                information
+            }
         }
         .padding(.horizontal, 20).padding(.top, 2).padding(.bottom, 60)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -599,6 +613,44 @@ private struct PanelDetail: View {
         .padding(.top, 14)
     }
 
+    /// The same, on one line, so there is room for the reply box under it.
+    private var facts: some View {
+        let account = session.accountId.flatMap { state.app.account(id: $0) }
+        let room = session.accountId.flatMap { id in state.app.planCards.first { $0.id == id }?.room }
+        return VStack(spacing: 0) {
+            Rectangle().fill(PanelInk.hair).frame(height: 1)
+            HStack(spacing: 7) {
+                if let context = session.context {
+                    if let share = context.share {
+                        Capsule().fill(PanelInk.cap).frame(width: 44, height: 4)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(share >= 0.9 ? PanelInk.orange : PanelInk.text).frame(width: max(4, 44 * share))
+                            }
+                            .accessibilityHidden(true)
+                    }
+                    Text(context.words).monospacedDigit()
+                }
+                Spacer(minLength: 8)
+                // Under a project heading the list has already said which.
+                if state.panel.grouping == .status {
+                    Text(session.project).fontWeight(.semibold).foregroundStyle(hues[session.project] ?? PanelInk.text)
+                }
+                if !session.branch.isEmpty, session.branch != "HEAD" { Text(session.branch).truncationMode(.middle) }
+                Spacer(minLength: 8)
+                if let account {
+                    Circle().fill(AccountColor.resolve(for: account).color).frame(width: 6, height: 6)
+                    Text(account.label)
+                    if let room, room <= 10 { Text("\(100 - room)% used").foregroundStyle(PanelInk.orange) }
+                }
+            }
+            .font(.system(size: 12.5))
+            .foregroundStyle(PanelInk.dim)
+            .lineLimit(1)
+            .frame(height: 30)
+        }
+        .padding(.top, 10)
+    }
+
     private func row<Content: View>(_ name: String, @ViewBuilder value: () -> Content) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(PanelInk.hair).frame(height: 1)
@@ -610,6 +662,50 @@ private struct PanelDetail: View {
             .font(.system(size: 12.5))
             .frame(height: 27)
         }
+    }
+}
+
+/// Where a reply is written. Tab brings the keyboard here and Return sends it.
+private struct PanelReplyBox: View {
+    let state: SessionPanelModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(
+                    "Reply to this session", text: Binding(get: { state.draft }, set: { state.draft = $0 }),
+                    prompt: Text("Reply to this session").foregroundStyle(PanelInk.faint), axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .lineLimit(1...5)
+                .tint(Tone.accent)
+                .focused($focused)
+                if !state.replying, state.draft.isEmpty { PanelKeycaps(keys: ["⇥"]) }
+            }
+            .padding(.leading, 12).padding(.trailing, 7).padding(.vertical, 9)
+            .frame(minHeight: 38)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(PanelInk.card))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(state.replying ? Tone.accentLine : PanelInk.cardLine, lineWidth: state.replying ? 1.5 : 1)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            if let problem = state.replyProblem {
+                Text(problem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(PanelInk.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 8)
+        .onAppear { focused = state.replying }
+        // It only ever claims the keyboard. Leaving is the search field taking it back; dropping it here as well
+        // could land after that and leave the keyboard nowhere.
+        .onChange(of: state.replying) { _, replying in if replying { focused = true } }
+        .onChange(of: focused) { _, focused in state.replying = focused }
     }
 }
 
@@ -665,11 +761,17 @@ private struct PanelActionBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if let primary = state.items.first {
-                button(primary.label, keys: ["↵"], strong: true, lit: false) { state.run(.open) }
-                    .opacity(primary.blocked == nil ? 1 : 0.5)
+            if state.replying {
+                button("Send", keys: ["↵"], strong: true, lit: false) { state.sendReply() }
+                    .opacity(state.draft.isEmpty ? 0.5 : 1)
+                button("Back to the list", keys: ["esc"], strong: false, lit: false) { state.replying = false }
+            } else {
+                if let primary = state.items.first {
+                    button(primary.label, keys: ["↵"], strong: true, lit: false) { state.run(.open) }
+                        .opacity(primary.blocked == nil ? 1 : 0.5)
+                }
+                button("Actions", keys: ["⌘", "K"], strong: false, lit: state.menu == .actions) { state.toggle(.actions) }
             }
-            button("Actions", keys: ["⌘", "K"], strong: false, lit: state.menu == .actions) { state.toggle(.actions) }
         }
         .padding(.horizontal, 5)
         .modifier(PanelFloating())

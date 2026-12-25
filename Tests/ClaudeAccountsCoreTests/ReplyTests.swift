@@ -13,6 +13,9 @@ private final class FakeWindow: @unchecked Sendable {
     var stops: [ReplyRefusal?] = []
     var takes = true
     var records = true
+    /// How long reading the window takes.
+    var slow: Duration?
+    private(set) var looks = 0
     private(set) var written: [String] = []
     private(set) var presses = 0
     private(set) var opens = 0
@@ -20,7 +23,11 @@ private final class FakeWindow: @unchecked Sendable {
 
     var door: ReplyDoor {
         ReplyDoor(
-            look: { self.readable ? self.screen : nil },
+            look: {
+                self.looks += 1
+                if let slow = self.slow { try? await Task.sleep(for: slow) }
+                return self.readable ? self.screen : nil
+            },
             open: {
                 self.opens += 1
                 if let next = self.opened { self.screen = next }
@@ -120,6 +127,15 @@ private final class FakeWindow: @unchecked Sendable {
         window.records = false
         #expect(await deliverReply("hi", through: window.door) == .unconfirmed)
         #expect(window.presses == 1)
+    }
+
+    @Test func aWindowThatIsSlowToReadIsNotWaitedOnForEver() async {
+        let window = FakeWindow()
+        window.screen = ReplyScreen(shows: false)
+        window.slow = .milliseconds(40)
+        #expect(await deliverReply("hi", through: window.door, patience: .milliseconds(100)) == .refused(.notShown))
+        #expect(window.looks < 8)
+        #expect(window.written.isEmpty)
     }
 
     // MARK: The session's file

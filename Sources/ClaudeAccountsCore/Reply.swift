@@ -66,8 +66,8 @@ public func replyLines(_ text: String) -> [String] {
 
 /// Puts `text` into the session and presses Send, or says why not. Send is pressed only when the window shows the
 /// session, has one box, that box was empty and now holds these lines, and the session is not asking anything.
-/// It is pressed once: nothing here tries again.
-public func deliverReply(_ text: String, through door: ReplyDoor) async -> ReplyOutcome {
+/// It is pressed once: nothing here tries again. `patience` is how long the session may take to come on screen.
+public func deliverReply(_ text: String, through door: ReplyDoor, patience: Duration = .seconds(12)) async -> ReplyOutcome {
     let lines = replyLines(text)
     guard !lines.isEmpty else { return .refused(.empty) }
     if let stop = await door.check() { return .refused(stop) }
@@ -75,7 +75,9 @@ public func deliverReply(_ text: String, through door: ReplyDoor) async -> Reply
     guard var screen = await door.look() else { return .refused(.unreadable) }
     if !screen.shows { await door.open() }
     var waits = 0
-    while !screen.shows || screen.boxes == 0, waits < 40 {
+    // Reading a long conversation's window is slow, so the tries are bounded by time as well as by number.
+    let deadline = ContinuousClock.now + patience
+    while !screen.shows || screen.boxes == 0, waits < 40, ContinuousClock.now < deadline {
         do { try await door.pause(.milliseconds(250)) } catch { return .refused(.notShown) }
         screen = await door.look() ?? ReplyScreen(shows: false)
         waits += 1

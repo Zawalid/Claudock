@@ -26,6 +26,12 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         super.init()
         state.dismiss = { [weak self] in self?.close() }
         state.acted = { [weak self] in self?.speak(since: self?.app.toast) }
+        state.announce = { [weak self] text in self?.hud.show(text) }
+        state.reopen = { [weak self] id in
+            self?.show(on: id)
+            // Back where it was being written.
+            self?.state.handle(.reply)
+        }
     }
 
     /// Puts the shortcut in place and starts counting the sessions that wait, for the menu bar.
@@ -194,6 +200,7 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         numbers?.cancel()
         // Letters still being composed belong to the input method.
         if (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        if state.replying { return takeWhileReplying(event, flags) }
         guard !flags.contains(.control), !flags.contains(.option),
               let key = PanelKey.from(
                   keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
@@ -203,10 +210,38 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         return state.handle(key)
     }
 
+    /// The reply box takes every key but the ones that send it or leave it.
+    private func takeWhileReplying(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
+        switch event.keyCode {
+        case 36, 76:
+            if flags.contains(.shift) || flags.contains(.option) {
+                (window?.firstResponder as? NSTextView)?.insertNewlineIgnoringFieldEditor(nil)
+            } else {
+                state.handle(.run)
+            }
+            return true
+        case 53: return state.handle(.back)
+        case 48: return state.handle(.reply)
+        default:
+            // The editing keys: the panel takes the keyboard without bringing the app forward, so no menu has them.
+            guard flags.contains(.command), let letter = event.charactersIgnoringModifiers?.lowercased() else { return false }
+            let action: Selector
+            switch letter {
+            case "x": action = #selector(NSText.cut(_:))
+            case "c": action = #selector(NSText.copy(_:))
+            case "v": action = #selector(NSText.paste(_:))
+            case "a": action = #selector(NSText.selectAll(_:))
+            case "z": action = Selector((flags.contains(.shift) ? "redo:" : "undo:"))
+            default: return false
+            }
+            return window?.firstResponder?.tryToPerform(action, with: nil) ?? false
+        }
+    }
+
     /// Numbers show only when Command is held on its own for a moment, not on the way to another shortcut.
     private func holding(_ command: Bool) {
         numbers?.cancel()
-        guard command else {
+        guard command, !state.replying else {
             state.showsNumbers = false
             return
         }

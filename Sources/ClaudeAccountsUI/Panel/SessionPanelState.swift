@@ -120,6 +120,8 @@ struct SessionPanel: Equatable {
 /// What a key press means in the panel. Typing goes to the search field, so only these are taken.
 enum PanelKey: Equatable {
     case up, down, run, terminal, continueElsewhere, back, actions, accounts, transcript, newSession, copy, group
+    /// Into the reply box, and out of it.
+    case reply
     case jump(Int)
 
     /// The keys 1 to 9 by their place, since what they type depends on the keyboard.
@@ -131,6 +133,7 @@ enum PanelKey: Equatable {
         case 125: return .down
         case 36, 76: return !command ? .run : shift ? .continueElsewhere : .terminal
         case 53: return .back
+        case 48: return command ? nil : .reply
         default: break
         }
         guard command else { return nil }

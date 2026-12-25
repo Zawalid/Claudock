@@ -23,6 +23,19 @@ final class SessionPanelModel {
     var message: String?
     /// Command is held: rows show their numbers.
     var showsNumbers = false
+    /// The keyboard is in the reply box.
+    var replying = false
+    /// What has been written for a session and not sent, kept while the panel is away.
+    private(set) var drafts: [String: String] = [:]
+    /// Why the last reply to a session did not go.
+    private(set) var replyProblems: [String: String] = [:]
+    /// Opens the panel again on a session, after a reply that could not go.
+    @ObservationIgnored var reopen: (String) -> Void = { _ in }
+    /// Says something once the panel is gone.
+    @ObservationIgnored var announce: (String) -> Void = { _ in }
+    /// The reply on its way. One at a time: two would write over each other in Claude's box.
+    @ObservationIgnored private(set) var delivery: Task<Void, Never>?
+    private var sending = false
     /// Changes each time the panel opens, so the search field takes the keyboard again.
     private(set) var openings = 0
     /// The ends of older conversations that have been looked at.
@@ -54,6 +67,7 @@ final class SessionPanelModel {
         menuQuery = ""
         message = nil
         showsNumbers = false
+        replying = false
         openings += 1
         looked = [:]
         arrange()
@@ -73,6 +87,7 @@ final class SessionPanelModel {
     /// A newer reading of what runs. Rows keep their places.
     func refreshed() {
         let count = panel.order.count
+        let chosen = panel.selected
         panel.follow(app.live.sessions)
         // Sessions that were not known when the panel opened still get a place.
         if count == 0, !panel.order.isEmpty {
@@ -80,6 +95,8 @@ final class SessionPanelModel {
             nameProjects()
         }
         for project in app.live.sessions.map(\.project) where !projects.contains(project) { projects.append(project) }
+        // The session being written to may have ended or started asking. The keyboard never moves to another one.
+        if replying, panel.selected != chosen || !takesReply { replying = false }
     }
 
     /// The conversation list arrived or changed while the panel was already open.
@@ -164,11 +181,67 @@ final class SessionPanelModel {
     }
 
     private func selectionChanged() {
+        replying = false
         guard let session = selected, session.host == nil, looked[session.id] == nil else { return }
         looked[session.id] = LiveTranscript()
         Task { [weak self] in
             guard let self else { return }
             looked[session.id] = await app.live.transcript(of: session.id)
+        }
+    }
+
+    // MARK: Replying
+
+    var takesReply: Bool { selected.map(app.takesReply) ?? false }
+
+    /// What is written for the chosen session.
+    var draft: String {
+        get { panel.selected.flatMap { drafts[$0] } ?? "" }
+        set {
+            guard let id = panel.selected, newValue != draft else { return }
+            drafts[id] = newValue.isEmpty ? nil : newValue
+            replyProblems[id] = nil
+        }
+    }
+
+    var replyProblem: String? { panel.selected.flatMap { replyProblems[$0] } }
+
+    /// Sends what is written to the chosen session. The panel goes away at once, and comes back only if nothing
+    /// could be sent.
+    func sendReply() {
+        guard let session = selected, app.takesReply(session) else { return }
+        let id = session.id
+        let written = drafts[id]
+        let text = (written ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard !sending else {
+            message = "Still sending the last one."
+            return
+        }
+        guard app.dependencies.claudeWindow.allowed() else {
+            replyProblems[id] = "Allow \(Brand.productName) under System Settings, Privacy & Security, Accessibility, then press Return again."
+            return
+        }
+        sending = true
+        replyProblems[id] = nil
+        replying = false
+        dismiss()
+        delivery = Task { [weak self] in
+            guard let self else { return }
+            let report = await app.sendReply(text, to: session)
+            sending = false
+            switch report {
+            case .sent:
+                // Anything written since is a new message.
+                if drafts[id] == written { drafts[id] = nil }
+            case .unconfirmed:
+                announce("Could not confirm your reply to \(session.title) arrived. Check it before sending again.")
+            case .failed(let why):
+                replyProblems[id] = why
+                reopen(id)
+                // With no box to say it under, the line at the bottom says it.
+                if panel.selected != id || !takesReply { message = why }
+            }
         }
     }
 
@@ -236,12 +309,20 @@ final class SessionPanelModel {
             switch menu {
             case .actions: if choices.indices.contains(menuIndex) { run(choices[menuIndex].action) }
             case .accounts: if accountChoices.indices.contains(menuIndex) { choose(account: accountChoices[menuIndex]) }
-            case nil: run(.open)
+            case nil: if replying { sendReply() } else { run(.open) }
+            }
+        case .reply:
+            if replying {
+                replying = false
+            } else if menu == nil, takesReply {
+                replying = true
             }
         case .terminal: run(.other)
         case .continueElsewhere: run(.continueElsewhere)
         case .back:
-            if menu != nil {
+            if replying {
+                replying = false
+            } else if menu != nil {
                 menu = nil
             } else if !query.isEmpty {
                 query = ""
