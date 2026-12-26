@@ -18,6 +18,9 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
     case sharedFolder(String)
     case historyExists(String)
     case unreadable(String)
+    case alreadyUndone
+    case unfinished
+    case renamedSince(String)
 
     public var errorDescription: String? {
         switch self {
@@ -43,6 +46,12 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
             "Claude already has conversations or memory under \(path), from an earlier folder. Choose another name."
         case .unreadable(let path):
             "\(path) cannot be read, so it cannot be changed safely. Check the file, then try again."
+        case .alreadyUndone:
+            "That rename has already been undone."
+        case .unfinished:
+            "That rename was interrupted. Put it back instead."
+        case .renamedSince(let path):
+            "\(path) has been renamed again since. Undo the later rename first."
         case .sharedFolder(let other):
             "Claude keeps this project's conversations in the same folder as those of \(other), because the two names look alike to it. Renaming would take both."
         }

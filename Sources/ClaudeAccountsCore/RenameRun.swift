@@ -23,6 +23,9 @@ public struct RenameRecord: Codable, Equatable, Sendable {
     public var request: RenameRequest
     public var state: State
     public var steps: [RenameStep]
+    /// Kept to walk the steps back.
+    public var mapping: PathMapping
+    public var worktrees: [String]
 }
 
 public struct RenameOutcome: Equatable, Sendable {
@@ -54,13 +57,16 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
     let session = try BackupSession(root: renamesRoot(world.supportDir), label: "rename", now: now)
     var run = RenameRun(
         session: session, mapping: plan.mapping,
-        record: RenameRecord(stamp: session.stamp, date: now, request: plan.request, state: .running, steps: [])
+        record: RenameRecord(
+            stamp: session.stamp, date: now, request: plan.request, state: .running, steps: [],
+            mapping: plan.mapping, worktrees: plan.worktrees
+        )
     )
     do {
         try run.save()
         try run.perform(plan)
     } catch {
-        let left = putBack(run.record.steps, mapping: plan.mapping)
+        let left = walkBack(run.record.steps, mapping: plan.mapping)
         // Nothing left to do: the record is not listed, and its copies stay.
         if left.isEmpty { try? FileManager.default.removeItem(at: recordURL(world.supportDir, run.record.stamp)) }
         throw RenameFailure(reason: error.localizedDescription, left: left, copies: session.directory.path)
@@ -68,15 +74,75 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
 
     var gitProblem: String?
     if !plan.worktrees.isEmpty {
-        let present = plan.request.new
-        let inner = plan.worktrees.filter { $0 != plan.request.old && isFolder($0, orInside: plan.request.old) }
-            .map { plan.mapping.map($0) ?? $0 }
-        gitProblem = repairWorktrees(at: URL(fileURLWithPath: present, isDirectory: true), worktrees: inner, git: git)
+        let inner = innerWorktrees(plan.worktrees, of: plan.request.old).map { plan.mapping.map($0) ?? $0 }
+        gitProblem = repairWorktrees(at: URL(fileURLWithPath: plan.request.new, isDirectory: true), worktrees: inner, git: git)
     }
     let left = leftovers(plan, world: world)
     run.record.state = .done
     try run.save()
     return RenameOutcome(record: run.record, leftBehind: left, gitProblem: gitProblem, keptBeside: [])
+}
+
+private func innerWorktrees(_ worktrees: [String], of folder: String) -> [String] {
+    worktrees.filter { $0 != folder && isFolder($0, orInside: folder) }
+}
+
+// MARK: - Undoing
+
+/// The record with `stamp`, when it can be undone.
+private func undoable(_ stamp: String, world: RenameWorld) throws -> RenameRecord {
+    let records = renameRecords(in: world.supportDir)
+    guard let record = records.first(where: { $0.stamp == stamp }) else { throw RenameRefusal.unreadable(stamp) }
+    switch record.state {
+    case .undone: throw RenameRefusal.alreadyUndone
+    case .running: throw RenameRefusal.unfinished
+    case .done: break
+    }
+    let renamed = records.contains {
+        $0.state == .done && ($0.date, $0.stamp) > (record.date, record.stamp) && isFolder(record.request.new, orInside: $0.request.old)
+    }
+    if renamed { throw RenameRefusal.renamedSince(record.request.new) }
+    return record
+}
+
+/// What undoing would change, so that what has to be closed can be asked for first.
+public func undoPlan(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
+    let record = try undoable(stamp, world: world)
+    return try planRename(RenameRequest(kind: .rename, old: record.request.new, new: record.request.old), in: world, git: git)
+}
+
+/// Renames the folder back, so that what was made since goes back with it.
+public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenameOutcome {
+    var record = try undoable(stamp, world: world)
+    var outcome = try performRename(try undoPlan(stamp: stamp, world: world, git: git), world: world, git: git)
+    // Settings entries that the rename folded into the renamed one come back.
+    for case .removedMember(let file, let path, let key, let raw) in record.steps {
+        let target = record.mapping.reversed.map(file) ?? file
+        try rewriteFile(target) { try JSONText($0).adding(raw, key: key, at: path) }
+    }
+    // The rename back is how this is done, not a rename of its own to list.
+    try FileManager.default.removeItem(at: recordURL(world.supportDir, outcome.record.stamp))
+    record.state = .undone
+    try writeJSONAtomically(record, to: recordURL(world.supportDir, record.stamp))
+    outcome.record = record
+    return outcome
+}
+
+/// Walks back a rename that was interrupted.
+public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws {
+    guard let record = renameRecords(in: world.supportDir).first(where: { $0.stamp == stamp }), record.state == .running else {
+        throw RenameRefusal.alreadyUndone
+    }
+    let left = walkBack(record.steps, mapping: record.mapping)
+    guard left.isEmpty else {
+        throw RenameFailure(reason: "The rename could not be put back", left: left,
+                            copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
+    }
+    if !record.worktrees.isEmpty {
+        _ = repairWorktrees(at: URL(fileURLWithPath: record.request.old, isDirectory: true),
+                            worktrees: innerWorktrees(record.worktrees, of: record.request.old), git: git)
+    }
+    try FileManager.default.removeItem(at: recordURL(world.supportDir, stamp))
 }
 
 /// The records of the renames made, newest first.
@@ -221,7 +287,7 @@ private func replace(_ url: URL, with data: Data, ifStill before: Data) throws -
 // MARK: - Putting back
 
 /// Walks the steps backwards. Returns what could not be put back; a step that was never done is not one.
-func putBack(_ steps: [RenameStep], mapping: PathMapping) -> [String] {
+func walkBack(_ steps: [RenameStep], mapping: PathMapping) -> [String] {
     let fm = FileManager.default
     var left: [String] = []
     for step in steps.reversed() {

@@ -125,3 +125,90 @@ private func name(_ url: URL, in box: RenameBox) -> String { String(url.path.dro
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: linked.path) == kept.path)
     #expect(try box.text(kept).contains(box.path(named: "new-name")))
 }
+
+extension RenameBox {
+    func undo(_ stamp: String) throws -> RenameOutcome { try undoRename(stamp: stamp, world: world, git: noGit) }
+}
+
+@Test func undoRestoresEveryFileButTheAppendedLines() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let before = try box.snapshot()
+    let stamp = try box.perform(to: "new-name").record.stamp
+    let outcome = try box.undo(stamp)
+    #expect(outcome.record.state == .undone && outcome.leftBehind == [])
+    let after = try box.snapshot()
+    #expect(Set(after.keys) == Set(before.keys))
+    let transcripts = [(box.project, RenameBox.main), (box.inside.api, RenameBox.api), (box.inside.worktree, RenameBox.worktree)]
+        .map { name(box.transcript($0.0, $0.1), in: box) }
+    for (file, data) in before {
+        if transcripts.contains(file) { #expect(after[file]?.starts(with: data) == true) } else { #expect(after[file] == data, "\(file) differs") }
+    }
+    #expect(recordedFolder(of: box.transcript(box.project, RenameBox.main)) == box.project)
+    // Only the rename that was undone is listed.
+    #expect(renameRecords(in: box.support).map(\.state) == [.undone])
+}
+
+@Test func aConversationMadeSinceGoesBackToo() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let stamp = try box.perform(to: "new-name").record.stamp
+    let new = box.path(named: "new-name")
+    try box.write(RenameBox.line(new, "since"), to: box.transcript(new, "since"))
+    _ = try box.undo(stamp)
+    #expect(recordedFolder(of: box.transcript(box.project, "since")) == box.project)
+}
+
+@Test func aFoldedSettingsEntryComesBackOnUndo() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let settings = box.home.appendingPathComponent(".claude.json")
+    let new = box.path(named: "new-name")
+    try box.write(#"{"projects":{"\#(new)":{"allowedTools":["Stale"]},"\#(box.project)":{"allowedTools":["Bash(ls)"]}}}"#, to: settings)
+    let stamp = try box.perform(to: "new-name").record.stamp
+    #expect(try box.text(settings) == #"{"projects":{"\#(new)":{"allowedTools":["Bash(ls)"]}}}"#)
+    _ = try box.undo(stamp)
+    #expect(try box.text(settings) == #"{"projects":{"\#(box.project)":{"allowedTools":["Bash(ls)"]},"\#(new)":{"allowedTools":["Stale"]}}}"#)
+}
+
+@Test func undoTwiceIsRefused() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let stamp = try box.perform(to: "new-name").record.stamp
+    _ = try box.undo(stamp)
+    #expect(throws: RenameRefusal.alreadyUndone) { try box.undo(stamp) }
+}
+
+@Test func undoAfterAnotherRenameIsRefused() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let first = try box.perform(to: "new-name").record.stamp
+    let again = RenameRequest(kind: .rename, old: box.path(named: "new-name"), new: box.path(named: "newer"))
+    let second = try performRename(try planRename(again, in: box.world, git: noGit), world: box.world,
+                                   now: Date().addingTimeInterval(5), git: noGit).record.stamp
+    #expect(throws: RenameRefusal.renamedSince(box.path(named: "new-name"))) { try box.undo(first) }
+    _ = try box.undo(second)
+    _ = try box.undo(first)
+    #expect(box.exists(box.project))
+}
+
+@Test func undoIsRefusedWhenTheOldNameIsTakenAgain() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let stamp = try box.perform(to: "new-name").record.stamp
+    try box.folder(box.project)
+    #expect(throws: RenameRefusal.nameTaken) { try box.undo(stamp) }
+}
+
+@Test func anUnfinishedRenameCanBePutBack() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let before = try box.snapshot()
+    let new = box.path(named: "new-name")
+    let plan = try planRename(box.rename(to: "new-name"), in: box.world, git: noGit)
+    let session = try BackupSession(root: renamesRoot(box.support), label: "rename")
+    var run = RenameRun(session: session, mapping: plan.mapping, record: RenameRecord(
+        stamp: session.stamp, date: Date(), request: plan.request, state: .running, steps: [], mapping: plan.mapping, worktrees: []
+    ))
+    try run.move(box.project, to: new)
+    try run.rewrite(box.home.appendingPathComponent(".claude.json").path, collisions: .replaceExisting)
+    #expect(renameRecords(in: box.support).map(\.state) == [.running])
+    #expect(throws: RenameRefusal.unfinished) { try box.undo(session.stamp) }
+
+    try putBack(stamp: session.stamp, world: box.world, git: noGit)
+    #expect(try box.snapshot() == before)
+    #expect(renameRecords(in: box.support) == [])
+}
