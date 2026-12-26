@@ -1,0 +1,261 @@
+import Foundation
+import Observation
+import ClaudeAccountsCore
+
+/// What the rename sheet shows and does: the plan for the name typed, what has to be closed first, and the run.
+/// Planning and writing run off the main actor; every write goes through the app's one write gate.
+@MainActor
+@Observable
+final class RenameModel: Identifiable {
+    nonisolated let id = UUID()
+    let kind: RenameRequest.Kind
+    let old: String
+    /// Renaming, the new name of the folder. Reconnecting, the folder it became.
+    var name: String {
+        didSet { if name != oldValue { replan() } }
+    }
+    private(set) var plan: RenamePlan?
+    private(set) var blockers: [RenameBlocker] = []
+    private(set) var working = false
+
+    private var refusal: String?
+    private var failure: String?
+
+    /// Why the name typed cannot be used, or else why the last run did not happen.
+    var problem: String? { refusal ?? failure }
+    /// A run that was refused or failed can be tried again: it plans and checks everything anew.
+    var canRun: Bool { plan != nil && refusal == nil && blockers.isEmpty && !working }
+
+    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private var planning: Task<Void, Never>?
+
+    init(app: AppModel, kind: RenameRequest.Kind, old: String, new: String?) {
+        self.app = app
+        self.kind = kind
+        self.old = old
+        name = new ?? (old as NSString).lastPathComponent
+        if new != nil { replan() }
+    }
+
+    /// Nil while the name is empty or still the folder's own.
+    private var request: RenameRequest? {
+        let new: String
+        switch kind {
+        case .rename: new = (old as NSString).deletingLastPathComponent + "/" + name
+        case .reconnect: new = name
+        }
+        return name.isEmpty || new == old ? nil : RenameRequest(kind: kind, old: old, new: new)
+    }
+
+    private func replan() {
+        planning?.cancel()
+        refusal = nil
+        failure = nil
+        guard let request else {
+            plan = nil
+            blockers = []
+            return
+        }
+        let world = app.renameWorld
+        planning = Task { [weak self] in
+            let result = await Self.plan(request, in: world)
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .success(let plan):
+                self.plan = plan
+            case .failure(let error):
+                self.plan = nil
+                self.blockers = []
+                self.refusal = error.localizedDescription
+            }
+        }
+    }
+
+    /// Waits for the plan, then looks again at what has to be closed. The sheet calls it every second.
+    func refresh() async {
+        await planning?.value
+        guard let plan, !working else { return }
+        let found = await app.renameBlockers(for: plan)
+        if self.plan == plan, blockers != found { blockers = found }
+    }
+
+    func run() async -> Bool {
+        guard canRun, let request else { return false }
+        working = true
+        failure = nil
+        defer { working = false }
+        let world = app.renameWorld
+        var outcome: RenameOutcome?
+        let refused = await app.writeGate.perform("Renaming a project") { [self] in
+            // Planned and asked again inside the gate: something may have started or changed since the sheet looked.
+            switch await Self.plan(request, in: world) {
+            case .failure(let error):
+                failure = error.localizedDescription
+            case .success(let now):
+                plan = now
+                blockers = await app.renameBlockers(for: now)
+                guard blockers.isEmpty else { return }
+                do {
+                    outcome = try await Self.perform(now, in: world)
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+        }
+        if let refused { failure = refused }
+        guard let outcome else {
+            await app.afterRename()
+            return false
+        }
+        await app.finishRename(outcome)
+        return true
+    }
+
+    @concurrent
+    private nonisolated static func plan(_ request: RenameRequest, in world: RenameWorld) async -> Result<RenamePlan, any Error> {
+        Result { try planRename(request, in: world) }
+    }
+
+    @concurrent
+    private nonisolated static func perform(_ plan: RenamePlan, in world: RenameWorld) async throws -> RenameOutcome {
+        try performRename(plan, world: world)
+    }
+}
+
+extension AppModel {
+    var renameWorld: RenameWorld {
+        RenameWorld(home: dependencies.context.home, supportDir: dependencies.context.supportDir, accounts: accounts)
+    }
+
+    func renameBlockers(for plan: RenamePlan) async -> [RenameBlocker] {
+        await Self.blockers(plan, renameWorld, dependencies.context.lister, dependencies.processes)
+    }
+
+    @concurrent
+    private nonisolated static func blockers(
+        _ plan: RenamePlan, _ world: RenameWorld, _ lister: any ProcessLister, _ processes: any ProcessInspector
+    ) async -> [RenameBlocker] {
+        ClaudeAccountsCore.renameBlockers(plan, world: world, lister: lister, processes: processes)
+    }
+
+    /// The words for one thing that has to be closed.
+    func renameBlockerText(_ blocker: RenameBlocker) -> String {
+        switch blocker {
+        case .app(let id):
+            return "\(accountLabel(id)) is open"
+        case .session(let folder, let inTerminal):
+            let name = (folder as NSString).lastPathComponent
+            return "\(inTerminal ? "A Terminal session" : "A session") is running in \(name)"
+        }
+    }
+
+    /// The app's own preference keyed by folder, then everything read again.
+    func finishRename(_ outcome: RenameOutcome) async {
+        let request = outcome.record.request
+        let undone = outcome.record.state == .undone
+        let from = undone ? request.new : request.old
+        let to = undone ? request.old : request.new
+        let selected = workspace.sessions.projects.first { $0.full == from }.map { Selection.project($0.id) }
+        let wasShown = selected != nil && selection == selected
+        movePreferredAccount(from: from, to: to)
+        await afterRename()
+        if wasShown, let project = workspace.sessions.projects.first(where: { $0.full == to }) {
+            selection = .project(project.id)
+        }
+        let name = (to as NSString).lastPathComponent
+        var text = undone
+            ? (request.kind == .reconnect ? "Reconnect undone" : "Renamed back to \(name)")
+            : (request.kind == .reconnect ? "Reconnected to \(name)" : "Renamed to \(name)")
+        if !outcome.keptBeside.isEmpty {
+            text += ". Kept beside the notes already there: \(outcome.keptBeside.joined(separator: ", "))"
+        }
+        if let git = outcome.gitProblem { text += ". \(git)" }
+        if !outcome.leftBehind.isEmpty {
+            text += ". The old path is still in \(outcome.leftBehind.joined(separator: ", "))"
+        }
+        guard !undone else { return notify(text) }
+        let stamp = outcome.record.stamp
+        notify(text, actionLabel: "Undo") { [weak self] in
+            Task { await self?.undoRename(stamp: stamp) }
+        }
+    }
+
+    private func movePreferredAccount(from: String, to: String) {
+        let key = SessionFilesModel.defaultAccountsKey
+        guard var map = sessionFiles.defaults.dictionary(forKey: key) as? [String: String],
+              let account = map.removeValue(forKey: from)
+        else { return }
+        map[to] = account
+        sessionFiles.defaults.set(map, forKey: key)
+    }
+
+    func afterRename() async {
+        await sessionFiles.reload()
+        await libraryFiles.reload()
+        await pluginFiles.reload()
+        await safetyFiles.reload()
+    }
+
+    /// Takes a finished rename back, under the same checks as doing it.
+    func undoRename(stamp: String) async {
+        await takeBack(stamp: stamp, interrupted: false)
+    }
+
+    /// Puts back what an interrupted rename had done.
+    func putBackRename(stamp: String) async {
+        await takeBack(stamp: stamp, interrupted: true)
+    }
+
+    private func takeBack(stamp: String, interrupted: Bool) async {
+        let world = renameWorld
+        var outcome: RenameOutcome?
+        var putBack: RenameRequest?
+        var failure: String?
+        let refused = await writeGate.perform("Undoing a rename") { [self] in
+            do {
+                let plan = try await Self.takingBackPlan(stamp: stamp, in: world, interrupted: interrupted)
+                let open = await renameBlockers(for: plan)
+                guard open.isEmpty else {
+                    failure = "Close first: " + open.map(renameBlockerText).joined(separator: ", ")
+                    return
+                }
+                if interrupted {
+                    putBack = try await Self.putBack(stamp: stamp, in: world)
+                } else {
+                    outcome = try await Self.takeBack(stamp: stamp, in: world)
+                }
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+        if let outcome {
+            await finishRename(outcome)
+        } else if let putBack {
+            movePreferredAccount(from: putBack.new, to: putBack.old)
+            await afterRename()
+            notify("Put back")
+        } else {
+            // A failure stays on the Activity page: a passing message would cut it short.
+            workspace.safety.problem = refused ?? failure
+            notify("Not undone. Activity says why.")
+            await afterRename()
+        }
+    }
+
+    @concurrent
+    private nonisolated static func takingBackPlan(stamp: String, in world: RenameWorld, interrupted: Bool) async throws -> RenamePlan {
+        interrupted ? try putBackPlan(stamp: stamp, world: world) : try undoPlan(stamp: stamp, world: world)
+    }
+
+    @concurrent
+    private nonisolated static func takeBack(stamp: String, in world: RenameWorld) async throws -> RenameOutcome {
+        try ClaudeAccountsCore.undoRename(stamp: stamp, world: world)
+    }
+
+    @concurrent
+    private nonisolated static func putBack(stamp: String, in world: RenameWorld) async throws -> RenameRequest? {
+        let request = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.request
+        try ClaudeAccountsCore.putBack(stamp: stamp, world: world)
+        return request
+    }
+}

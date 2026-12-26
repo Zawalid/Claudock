@@ -110,21 +110,8 @@ private func undoable(_ stamp: String, world: RenameWorld) throws -> RenameRecor
 /// What undoing would change, so that what has to be closed can be asked for first.
 public func undoPlan(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
     let record = try undoable(stamp, world: world)
-    if record.request.kind == .reconnect {
-        // Nothing is worked out again: the record says what to take back. This is for asking what must be closed.
-        let files = record.steps.compactMap { step -> String? in
-            switch step {
-            case .rewrote(let file, _), .added(let file, _, _, _): file
-            default: nil
-            }
-        }
-        return RenamePlan(
-            request: RenameRequest(kind: .reconnect, old: record.request.new, new: record.request.old),
-            mapping: record.mapping.reversed, moves: [], files: files, histories: [], transcripts: [], conversations: 0,
-            memoryNotes: 0, worktrees: record.worktrees, rulesLeft: [],
-            holdingApps: world.dataFolders.filter { data in files.contains { isFolder($0, orInside: realPath(data.path)) } }.map(\.account)
-        )
-    }
+    // Nothing is worked out again for a reconnect: the old folder is not there, and the record says what to take back.
+    if record.request.kind == .reconnect { return takingBack(record, world: world) }
     return try planRename(RenameRequest(kind: .rename, old: record.request.new, new: record.request.old), in: world, git: git)
 }
 
@@ -165,6 +152,30 @@ public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = syste
 }
 
 /// Walks back a rename that was interrupted.
+/// What has to be closed before an interrupted rename is put back: the folder may be under either name.
+public func putBackPlan(stamp: String, world: RenameWorld) throws -> RenamePlan {
+    guard let record = renameRecords(in: world.supportDir).first(where: { $0.stamp == stamp }), record.state == .running else {
+        throw RenameRefusal.alreadyUndone
+    }
+    return takingBack(record, world: world)
+}
+
+/// A plan that only says what would write the old values back while a record is walked back.
+private func takingBack(_ record: RenameRecord, world: RenameWorld) -> RenamePlan {
+    let files = record.steps.compactMap { step -> String? in
+        switch step {
+        case .rewrote(let file, _), .added(let file, _, _, _): file
+        default: nil
+        }
+    }
+    return RenamePlan(
+        request: RenameRequest(kind: .reconnect, old: record.request.new, new: record.request.old),
+        mapping: record.mapping.reversed, moves: [], files: files, histories: [], transcripts: [], conversations: 0,
+        memoryNotes: 0, worktrees: record.worktrees, rulesLeft: [],
+        holdingApps: world.dataFolders.filter { data in files.contains { isFolder($0, orInside: realPath(data.path)) } }.map(\.account)
+    )
+}
+
 public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws {
     guard let record = renameRecords(in: world.supportDir).first(where: { $0.stamp == stamp }), record.state == .running else {
         throw RenameRefusal.alreadyUndone

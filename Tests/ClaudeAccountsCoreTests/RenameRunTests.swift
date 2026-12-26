@@ -207,6 +207,9 @@ extension RenameBox {
     try run.rewrite(box.home.appendingPathComponent(".claude.json").path, collisions: .replaceExisting)
     #expect(renameRecords(in: box.support).map(\.state) == [.running])
     #expect(throws: RenameRefusal.unfinished) { try box.undo(session.stamp) }
+    // Before putting it back, sessions under either name have to be closed.
+    let asked = try putBackPlan(stamp: session.stamp, world: box.world)
+    #expect(asked.request == RenameRequest(kind: .reconnect, old: new, new: box.project))
 
     try putBack(stamp: session.stamp, world: box.world, git: noGit)
     #expect(try box.snapshot() == before)
