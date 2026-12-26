@@ -55,6 +55,7 @@ public struct RenameFailure: Error, LocalizedError {
 
 public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Date(), git: GitRunner = systemGit) throws -> RenameOutcome {
     let session = try BackupSession(root: renamesRoot(world.supportDir), label: "rename", now: now)
+    let collisions = KeyCollision.for(plan.request.kind)
     var run = RenameRun(
         session: session, mapping: plan.mapping,
         record: RenameRecord(
@@ -62,11 +63,12 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
             mapping: plan.mapping, worktrees: plan.worktrees
         )
     )
+    var kept: [String] = []
     do {
         try run.save()
-        try run.perform(plan)
+        kept = try run.perform(plan)
     } catch {
-        let left = walkBack(run.record.steps, mapping: plan.mapping)
+        let left = walkBack(run.record.steps, mapping: plan.mapping, collisions: collisions)
         // Nothing left to do: the record is not listed, and its copies stay.
         if left.isEmpty { try? FileManager.default.removeItem(at: recordURL(world.supportDir, run.record.stamp)) }
         throw RenameFailure(reason: error.localizedDescription, left: left, copies: session.directory.path)
@@ -80,7 +82,7 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
     let left = leftovers(plan, world: world)
     run.record.state = .done
     try run.save()
-    return RenameOutcome(record: run.record, leftBehind: left, gitProblem: gitProblem, keptBeside: [])
+    return RenameOutcome(record: run.record, leftBehind: left, gitProblem: gitProblem, keptBeside: kept)
 }
 
 private func innerWorktrees(_ worktrees: [String], of folder: String) -> [String] {
@@ -108,14 +110,48 @@ private func undoable(_ stamp: String, world: RenameWorld) throws -> RenameRecor
 /// What undoing would change, so that what has to be closed can be asked for first.
 public func undoPlan(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
     let record = try undoable(stamp, world: world)
+    if record.request.kind == .reconnect {
+        // Nothing is worked out again: the record says what to take back. This is for asking what must be closed.
+        let files = record.steps.compactMap { step -> String? in
+            switch step {
+            case .rewrote(let file, _), .added(let file, _, _, _): file
+            default: nil
+            }
+        }
+        return RenamePlan(
+            request: RenameRequest(kind: .reconnect, old: record.request.new, new: record.request.old),
+            mapping: record.mapping.reversed, moves: [], files: files, histories: [], transcripts: [], conversations: 0,
+            memoryNotes: 0, worktrees: record.worktrees, rulesLeft: [],
+            holdingApps: world.dataFolders.filter { data in files.contains { isFolder($0, orInside: realPath(data.path)) } }.map(\.account)
+        )
+    }
     return try planRename(RenameRequest(kind: .rename, old: record.request.new, new: record.request.old), in: world, git: git)
 }
 
-/// Renames the folder back, so that what was made since goes back with it.
+/// Renames the folder back, so that what was made since goes back with it. A reconnect has no folder to rename:
+/// what it moved goes back, and what was made since stays.
 public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenameOutcome {
     var record = try undoable(stamp, world: world)
+    if record.request.kind == .reconnect {
+        let left = walkBack(record.steps, mapping: record.mapping, collisions: .keepExisting)
+        guard left.isEmpty else {
+            throw RenameFailure(reason: "The reconnect could not be fully undone", left: left,
+                                copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
+        }
+        record.state = .undone
+        try writeJSONAtomically(record, to: recordURL(world.supportDir, record.stamp))
+        return RenameOutcome(record: record, leftBehind: [], gitProblem: nil, keptBeside: [])
+    }
     var outcome = try performRename(try undoPlan(stamp: stamp, world: world, git: git), world: world, git: git)
-    // Settings entries that the rename folded into the renamed one come back.
+    // Settings entries that the rename folded into the renamed one come back, and what that one gained goes.
+    let back = record.mapping.reversed
+    for step in record.steps.reversed() {
+        guard case .added(let file, let path, let key, let raw) = step else { continue }
+        let was = try JSONText(Data(raw.utf8)).rewriting(back, collisions: .replaceExisting).data
+        try rewriteFile(back.map(file) ?? file) {
+            try JSONText($0).removing(String(decoding: was, as: UTF8.self), key: key, at: path.map { back.map($0) ?? $0 })
+        }
+    }
     for case .removedMember(let file, let path, let key, let raw) in record.steps {
         let target = record.mapping.reversed.map(file) ?? file
         try rewriteFile(target) { try JSONText($0).adding(raw, key: key, at: path) }
@@ -133,7 +169,7 @@ public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGi
     guard let record = renameRecords(in: world.supportDir).first(where: { $0.stamp == stamp }), record.state == .running else {
         throw RenameRefusal.alreadyUndone
     }
-    let left = walkBack(record.steps, mapping: record.mapping)
+    let left = walkBack(record.steps, mapping: record.mapping, collisions: .for(record.request.kind))
     guard left.isEmpty else {
         throw RenameFailure(reason: "The rename could not be put back", left: left,
                             copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
@@ -177,12 +213,26 @@ struct RenameRun {
         try save()
     }
 
-    mutating func perform(_ plan: RenamePlan) throws {
+    mutating func perform(_ plan: RenamePlan) throws -> [String] {
+        let fm = FileManager.default
         if plan.request.kind == .rename { try move(plan.request.old, to: plan.request.new) }
-        for folder in plan.moves where !folder.merges { try move(folder.from, to: folder.to) }
-        for transcript in plan.transcripts { try relocate(mapping.map(transcript) ?? transcript) }
-        for file in plan.files { try rewrite(mapping.map(file) ?? file, collisions: .replaceExisting) }
+        var kept: [String] = []
+        let oldName = (plan.request.old as NSString).lastPathComponent
+        for folder in plan.moves {
+            if folder.merges { kept += try merge(folder, oldName: oldName) } else { try move(folder.from, to: folder.to) }
+        }
+        for transcript in plan.transcripts {
+            let now = mapping.map(transcript) ?? transcript
+            // One left in the old folder, its name being taken, is not moved, so not told anything.
+            if now != transcript, fm.fileExists(atPath: transcript), !isSameItem(transcript, now) { continue }
+            try relocate(now)
+        }
+        for file in plan.files {
+            let now = mapping.map(file) ?? file
+            if fm.fileExists(atPath: now) { try rewrite(now, collisions: .for(plan.request.kind)) }
+        }
         for history in plan.histories { try rewriteLines(history) }
+        return kept
     }
 
     /// Moves a file or folder. A change of capitals only goes through another name, as the disk may see one item.
@@ -234,11 +284,24 @@ struct RenameRun {
             return result.data
         }
         let before = try Data(contentsOf: URL(fileURLWithPath: target))
-        guard try text(before) != before else { return }
-        try note(.rewrote(file: target, backup: try session.copy(URL(fileURLWithPath: target))))
-        try rewriteFile(target, transform: text)
-        for member in removed {
-            try note(.removedMember(file: target, path: member.path, key: member.key, raw: member.raw))
+        if try text(before) != before {
+            try note(.rewrote(file: target, backup: try session.copy(URL(fileURLWithPath: target))))
+            try rewriteFile(target, transform: text)
+            for member in removed {
+                try note(.removedMember(file: target, path: member.path, key: member.key, raw: member.raw))
+            }
+        }
+        guard (file as NSString).lastPathComponent == ".claude.json" else { return }
+        // Where two settings entries become one, the one that stays gains what only the other had.
+        switch collisions {
+        case .replaceExisting:
+            for member in removed where member.path == ["projects"] { try union(member.raw, into: member.key, in: target) }
+        case .keepExisting:
+            let text = try JSONText(try Data(contentsOf: URL(fileURLWithPath: target)))
+            for member in text.members(at: ["projects"]) ?? [] {
+                guard let new = mapping.map(member.key), text.value(at: ["projects", new]) != nil else { continue }
+                try union(member.raw, into: new, in: target)
+            }
         }
     }
 
@@ -246,6 +309,13 @@ struct RenameRun {
         let target = realPath(file)
         try note(.rewrote(file: target, backup: try session.copy(URL(fileURLWithPath: target))))
         try rewriteFile(target) { rewritingLines($0, mapping).data }
+    }
+}
+
+extension KeyCollision {
+    /// Renaming, a settings entry left under the new name gives way. Reconnecting, the folder's own one stays.
+    static func `for`(_ kind: RenameRequest.Kind) -> KeyCollision {
+        kind == .reconnect ? .keepExisting : .replaceExisting
     }
 }
 
@@ -287,18 +357,21 @@ private func replace(_ url: URL, with data: Data, ifStill before: Data) throws -
 // MARK: - Putting back
 
 /// Walks the steps backwards. Returns what could not be put back; a step that was never done is not one.
-func walkBack(_ steps: [RenameStep], mapping: PathMapping) -> [String] {
+func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollision) -> [String] {
     let fm = FileManager.default
     var left: [String] = []
     for step in steps.reversed() {
         do {
             switch step {
             case .moved(let from, let to):
-                if fm.fileExists(atPath: to), !fm.fileExists(atPath: from) { try fm.moveItem(atPath: to, toPath: from) }
+                if fm.fileExists(atPath: to), !fm.fileExists(atPath: from) {
+                    try fm.createDirectory(atPath: (from as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                    try fm.moveItem(atPath: to, toPath: from)
+                }
             case .appended(let file, let line):
                 try takeBack(line, from: file, mapping: mapping)
             case .rewrote(let file, let backup):
-                try restore(file, from: backup, mapping: mapping)
+                try restore(file, from: backup, mapping: mapping, collisions: collisions)
             case .added(let file, let path, let key, let raw):
                 try rewriteFile(file) { try JSONText($0).removing(raw, key: key, at: path) }
             case .removedMember:
@@ -323,6 +396,18 @@ private func takeBack(_ line: String, from file: String, mapping: PathMapping) t
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         try handle.truncate(atOffset: UInt64(data.count - added.count))
+    } else if !file.hasSuffix(".jsonl") {
+        // A memory index written to since: the added lines go, wherever they are now.
+        var gone = line.split(separator: "\n").map(String.init)
+        try rewriteFile(file) { now in
+            Data(String(decoding: now, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { current in
+                    guard let index = gone.firstIndex(of: String(current)) else { return true }
+                    gone.remove(at: index)
+                    return false
+                }
+                .joined(separator: "\n").utf8)
+        }
     } else if data.range(of: added) != nil, let folder = lastRelocation(in: data).flatMap(mapping.reversed.map) {
         // Written to since: the old folder is said again rather than cutting what came after.
         let handle = try FileHandle(forWritingTo: url)
@@ -332,20 +417,27 @@ private func takeBack(_ line: String, from file: String, mapping: PathMapping) t
     }
 }
 
-/// The copy taken before, unless the file has been written since; then only its paths are turned back.
-private func restore(_ file: String, from backup: String, mapping: PathMapping) throws {
+/// The copy taken before, unless the file has been written since. Then only the paths the rename changed are turned
+/// back, so that what was added since stays as it is.
+private func restore(_ file: String, from backup: String, mapping: PathMapping, collisions: KeyCollision) throws {
     let now = try Data(contentsOf: URL(fileURLWithPath: file))
     let before = try Data(contentsOf: URL(fileURLWithPath: backup))
     guard now != before else { return }
-    let lines = file.hasSuffix(".jsonl")
-    let written = lines
-        ? rewritingLines(before, mapping).data
-        : try JSONText(before).rewriting(mapping, collisions: .replaceExisting).data
-    try rewriteFile(file) { data in
-        if data == written { return before }
-        return lines
-            ? rewritingLines(data, mapping.reversed).data
-            : try JSONText(data).rewriting(mapping.reversed, collisions: .replaceExisting).data
+    if file.hasSuffix(".jsonl") {
+        func lines(_ data: Data) -> [Data] { data.split(separator: 0x0A, omittingEmptySubsequences: false).map { Data($0) } }
+        let written = rewritingLines(before, mapping).data
+        let pairs = zip(lines(written), lines(before)).filter { $0.0 != $0.1 }
+        let originals = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        try rewriteFile(file) { data in
+            data == written ? before : Data(lines(data).map { originals[$0] ?? $0 }.joined(separator: [0x0A]))
+        }
+    } else {
+        let written = try JSONText(before).rewriting(mapping, collisions: collisions)
+        try rewriteFile(file) { data in
+            data == written.data
+                ? before
+                : try JSONText(data).rewriting(mapping.reversed, collisions: .keepExisting, only: Set(written.places)).data
+        }
     }
 }
 
@@ -361,7 +453,8 @@ func leftovers(_ plan: RenamePlan, world: RenameWorld) -> [String] {
         guard checked.insert(realPath(path)).inserted, let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return }
         let held = path.hasSuffix(".jsonl")
             ? rewritingLines(data, plan.mapping).changed
-            : (try? JSONText(data).rewriting(plan.mapping, collisions: .replaceExisting).changed) ?? 0
+            // Reconnecting keeps the old settings entry, so it is not something left behind.
+            : (try? JSONText(data).rewriting(plan.mapping, collisions: .for(plan.request.kind)).changed) ?? 0
         if held > 0 { out.append(path) }
     }
     for path in plan.files { check(plan.mapping.map(path) ?? path) }

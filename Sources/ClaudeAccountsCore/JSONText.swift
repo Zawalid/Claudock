@@ -23,6 +23,12 @@ enum JSONTextError: Error, Equatable {
 }
 
 struct JSONText {
+    /// A string that a rename changed: a value at `path`, or the key that ends it. Keys are the new ones.
+    struct Place: Hashable {
+        var path: [String]
+        var isKey: Bool
+    }
+
     private indirect enum Kind {
         case object([Member])
         case array([Node])
@@ -59,25 +65,33 @@ struct JSONText {
 
     // MARK: Renaming
 
-    func rewriting(_ mapping: PathMapping, collisions: KeyCollision) -> (data: Data, changed: Int, removed: [RemovedMember]) {
+    func rewriting(
+        _ mapping: PathMapping, collisions: KeyCollision, only: Set<Place>? = nil
+    ) -> (data: Data, changed: Int, removed: [RemovedMember], places: [Place]) {
         var edits: [(range: Range<Int>, text: [UInt8])] = []
         var removed: [RemovedMember] = []
+        var places: [Place] = []
         var changed = 0
 
-        func walk(_ node: Node, path: [String]) {
+        // `path` names a place as the document has it, `renamed` as it will be.
+        func walk(_ node: Node, path: [String], renamed: [String]) {
             switch node.kind {
             case .string(let value):
-                if let value, let new = mapping.map(value) {
+                let place = Place(path: renamed, isKey: false)
+                if let value, let new = mapping.map(value), only?.contains(place) ?? true {
                     edits.append((node.range, Self.encoded(new)))
+                    places.append(place)
                     changed += 1
                 }
             case .array(let elements):
-                for (index, element) in elements.enumerated() { walk(element, path: path + [String(index)]) }
+                for (index, element) in elements.enumerated() {
+                    walk(element, path: path + [String(index)], renamed: renamed + [String(index)])
+                }
             case .object(let members):
                 var dropped: Set<Int> = []
                 var untouched: Set<Int> = []
                 for (index, member) in members.enumerated() {
-                    guard let new = mapping.map(member.key),
+                    guard only == nil, let new = mapping.map(member.key),
                           let taken = members.firstIndex(where: { $0.key == new }), taken != index
                     else { continue }
                     switch collisions {
@@ -91,24 +105,46 @@ struct JSONText {
                 edits += removals(of: dropped, in: members.map { $0.keyRange.lowerBound..<$0.value.range.upperBound }).map { ($0, []) }
                 changed += dropped.count
                 for (index, member) in members.enumerated() where !dropped.contains(index) && !untouched.contains(index) {
-                    if let new = mapping.map(member.key) {
+                    var key = member.key
+                    if let new = mapping.map(member.key), only?.contains(Place(path: renamed + [member.key], isKey: true)) ?? true {
                         edits.append((member.keyRange, Self.encoded(new)))
+                        key = new
+                        places.append(Place(path: renamed + [new], isKey: true))
                         changed += 1
                     }
-                    walk(member.value, path: path + [member.key])
+                    walk(member.value, path: path + [member.key], renamed: renamed + [key])
                 }
             case .other:
                 break
             }
         }
 
-        walk(root, path: [])
+        walk(root, path: [], renamed: [])
         var out = bytes
         for edit in edits.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) {
             out.replaceSubrange(edit.range, with: edit.text)
         }
         // A replaced member counts once, as the renamed key.
-        return (Data(out), changed - removed.count, removed)
+        return (Data(out), changed - removed.count, removed, places)
+    }
+
+    // MARK: Looking
+
+    /// The text of the value at `path`.
+    func value(at path: [String]) -> String? {
+        (try? node(at: path)).map { text($0.range) }
+    }
+
+    /// The text of each element of the array at `path`.
+    func elements(at path: [String]) -> [String]? {
+        guard let node = try? node(at: path), case .array(let elements) = node.kind else { return nil }
+        return elements.map { text($0.range) }
+    }
+
+    /// The members of the object at `path`, with the text of their values.
+    func members(at path: [String]) -> [(key: String, raw: String)]? {
+        guard let node = try? node(at: path), case .object(let members) = node.kind else { return nil }
+        return members.map { ($0.key, text($0.value.range)) }
     }
 
     /// The spans to cut so that the members at `dropped` go, with their commas.

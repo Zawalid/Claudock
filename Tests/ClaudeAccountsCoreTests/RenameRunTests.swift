@@ -163,7 +163,7 @@ extension RenameBox {
     let new = box.path(named: "new-name")
     try box.write(#"{"projects":{"\#(new)":{"allowedTools":["Stale"]},"\#(box.project)":{"allowedTools":["Bash(ls)"]}}}"#, to: settings)
     let stamp = try box.perform(to: "new-name").record.stamp
-    #expect(try box.text(settings) == #"{"projects":{"\#(new)":{"allowedTools":["Bash(ls)"]}}}"#)
+    #expect(try box.text(settings) == #"{"projects":{"\#(new)":{"allowedTools":["Bash(ls)","Stale"]}}}"#)
     _ = try box.undo(stamp)
     #expect(try box.text(settings) == #"{"projects":{"\#(box.project)":{"allowedTools":["Bash(ls)"]},"\#(new)":{"allowedTools":["Stale"]}}}"#)
 }
