@@ -158,3 +158,23 @@ struct RenameBox {
     func lock(_ url: URL) throws { try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path) }
     func unlock(_ url: URL) throws { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
 }
+
+extension RenameBox {
+    var world: RenameWorld {
+        RenameWorld(home: home, supportDir: support, accounts: [
+            AccountCopy(id: "main", label: "Claude", badge: "C", isDefault: true, dataDir: mainData.path),
+            AccountCopy(id: "second", label: "Claude - Second", badge: "S", isDefault: false, dataDir: secondData.path, cliConfigDir: second.path),
+        ])
+    }
+
+    /// A folder beside the project.
+    func path(named name: String) -> String { (project as NSString).deletingLastPathComponent + "/" + name }
+
+    func rename(to name: String) -> RenameRequest { RenameRequest(kind: .rename, old: project, new: path(named: name)) }
+
+    /// The project renamed by hand, and the request that reconnects it.
+    func moveByHand(to name: String) throws -> RenameRequest {
+        try FileManager.default.moveItem(atPath: project, toPath: path(named: name))
+        return RenameRequest(kind: .reconnect, old: project, new: path(named: name))
+    }
+}

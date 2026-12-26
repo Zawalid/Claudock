@@ -6,10 +6,43 @@ import Foundation
 
 /// Why a project cannot be renamed. Each says what to do about it.
 public enum RenameRefusal: Error, Equatable, LocalizedError {
+    case badName
+    case nameTaken
+    case unsupportedCharacters
+    case tooLong
+    case protectedFolder(String)
+    case link(String)
+    case missing(String)
+    case stillThere(String)
+    case conversationNotFound(String)
     case sharedFolder(String)
+    case historyExists(String)
+    case unreadable(String)
 
     public var errorDescription: String? {
         switch self {
+        case .badName:
+            "That is not a folder name. Use a name without / or :, other than . and .."
+        case .nameTaken:
+            "Something there already has that name. Choose another."
+        case .unsupportedCharacters:
+            "Use plain English letters, digits and punctuation. How Claude names folders with other characters has not been checked."
+        case .tooLong:
+            "That path is too long for Claude to keep its conversations under. Choose a shorter name."
+        case .protectedFolder(let path):
+            "\(path) is, or holds, a folder Claude or this app needs. It cannot be renamed here."
+        case .link(let path):
+            "\(path) is a link to another folder. Rename the folder it points to."
+        case .missing(let path):
+            "\(path) is not there."
+        case .stillThere(let path):
+            "\(path) is still there. Rename it instead."
+        case .conversationNotFound(let title):
+            "The conversation \(title) is not where this app expects it, so renaming could leave it behind. Nothing was changed."
+        case .historyExists(let path):
+            "Claude already has conversations or memory under \(path), from an earlier folder. Choose another name."
+        case .unreadable(let path):
+            "\(path) cannot be read, so it cannot be changed safely. Check the file, then try again."
         case .sharedFolder(let other):
             "Claude keeps this project's conversations in the same folder as those of \(other), because the two names look alike to it. Renaming would take both."
         }
@@ -71,7 +104,7 @@ public struct ConversationFolder: Equatable, Sendable {
 /// The folders of `projects` that belong to `project` and what is inside it. `projects` may be a link.
 public func conversationFolders(for project: String, in projects: URL) throws -> [ConversationFolder] {
     let fm = FileManager.default
-    let base = projects.resolvingSymlinksInPath()
+    let base = URL(fileURLWithPath: realPath(projects.path), isDirectory: true)
     let exact = encodedFolderName(project)
     let names = ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).filter { $0 == exact || $0.hasPrefix(exact + "-") }
     var out: [ConversationFolder] = []
