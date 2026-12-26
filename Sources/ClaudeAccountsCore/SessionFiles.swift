@@ -107,6 +107,11 @@ struct TranscriptReading: Codable, Sendable {
             return
         }
         guard let object = parseLine(line), let type = object["type"] as? String else { return }
+        // Claude writes one when a conversation's folder moves; it says where it is now.
+        if type == "relocated" {
+            if let cwd = object["relocatedCwd"] as? String, !cwd.isEmpty { stats.cwd = cwd }
+            return
+        }
         if (object["isSidechain"] as? Bool) == true || (object["isMeta"] as? Bool) == true { return }
         if let date = isoDate(object["timestamp"]) {
             if stats.first == nil || date < stats.first! { stats.first = date }
@@ -174,6 +179,10 @@ func peekTranscript(at url: URL) -> TranscriptStats {
                 autoreleasepool { reading.take(Data(line), length: line.count) }
                 if !reading.stats.prompt.isEmpty, !reading.stats.cwd.isEmpty { break }
             }
+            // A conversation whose folder moved says so near its end.
+            let size = (try? handle.seekToEnd()) ?? 0
+            try? handle.seek(toOffset: size > 1 << 16 ? size - 1 << 16 : 0)
+            if let cwd = lastRelocation(in: (try? handle.readToEnd()) ?? Data()) { reading.stats.cwd = cwd }
         }
     }
     var stats = TranscriptStats()
@@ -304,7 +313,8 @@ public final class TranscriptStatsCache: @unchecked Sendable {
 
     /// - Parameter file: where the numbers are kept between launches; nil keeps them in memory only.
     public init(file: URL? = nil) {
-        kept = Kept(file: file, version: 1)
+        // 2: the folder follows `relocated` lines.
+        kept = Kept(file: file, version: 2)
     }
 
     public func stats(for url: URL) -> TranscriptStats {
