@@ -31,20 +31,37 @@ public struct RenamePlan: Equatable, Sendable {
 }
 
 public func planRename(_ request: RenameRequest, in world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
+    var request = request
+    // Claude records the folder it really runs in, so one chosen through a link is followed to where it is.
+    if request.kind == .reconnect, FileManager.default.fileExists(atPath: request.new) { request.new = realPath(request.new) }
     let old = request.old
     let new = request.new
+    try checkNothingStopped(request, world: world)
     try checkFolders(request, world: world)
 
     // The project's conversation folders, and what they and it become.
     var pairs = [PathMapping.Pair(old: old, new: new)]
     var moves: [FolderMove] = []
+    var adopted: [String] = []
     var transcripts: [String] = []
     var notes = 0
     var clashing: [String] = []
     let oldName = encodedFolderName(old)
     let newName = encodedFolderName(new)
+    /// Paths that name a conversation folder, under either of its names, however a config folder reaches it.
+    func follow(_ name: String, to renamed: String, in store: String) {
+        // The same folder may be named through a link, by each config folder.
+        for config in world.configFolders where realPath(config.path + "/projects") == store {
+            pairs.append(.init(old: config.path + "/projects/" + name, new: config.path + "/projects/" + renamed))
+        }
+        let from = store + "/" + name
+        if !pairs.contains(where: { $0.old == from }) { pairs.append(.init(old: from, new: store + "/" + renamed)) }
+    }
     for store in world.projectStores {
-        let found = try conversationFolders(for: old, in: URL(fileURLWithPath: store, isDirectory: true))
+        let projects = URL(fileURLWithPath: store, isDirectory: true)
+        // Reconnecting, some may have been moved under the new name already. Those only need telling.
+        let moved = request.kind == .reconnect ? handMovedFolders(from: old, to: new, in: projects) : []
+        let found = try conversationFolders(for: old, in: projects, leaving: Set(moved.map(\.url.lastPathComponent)))
         let atNewName = store + "/" + newName
         if request.kind == .rename, FileManager.default.fileExists(atPath: atNewName),
            !found.contains(where: { isSameItem($0.url.path, atNewName) }) {
@@ -53,7 +70,8 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
         for folder in found {
             let name = folder.url.lastPathComponent
             let renamed = newName + name.dropFirst(oldName.count)
-            guard renamed.count <= 200 else { throw RenameRefusal.tooLong }
+            // A longer one is shortened by Claude, with an ending that cannot be worked out here.
+            guard name.count <= 200, renamed.count <= 200 else { throw RenameRefusal.tooLong }
             let from = store + "/" + name
             let to = store + "/" + renamed
             let merges = FileManager.default.fileExists(atPath: to) && !isSameItem(from, to)
@@ -62,13 +80,19 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
             transcripts += folder.transcripts.map { from + "/" + $0.lastPathComponent }
             notes += memoryNotes(in: from)
             if merges { clashing += clashingNotes(from + "/memory", to + "/memory") }
-            // The same folder may be named through a link, by each config folder.
-            for config in world.configFolders where realPath(config.path + "/projects") == store {
-                pairs.append(.init(old: config.path + "/projects/" + name, new: config.path + "/projects/" + renamed))
-            }
-            if !pairs.contains(where: { $0.old == from }) { pairs.append(.init(old: from, new: to)) }
+            follow(name, to: renamed, in: store)
+        }
+        for folder in moved {
+            let name = folder.url.lastPathComponent
+            let path = store + "/" + name
+            adopted.append(path)
+            transcripts += folder.transcripts.map { path + "/" + $0.lastPathComponent }
+            notes += memoryNotes(in: path)
+            follow(oldName + name.dropFirst(newName.count), to: name, in: store)
         }
     }
+    // With other characters the folder's name is a guess; finding nothing may only mean the guess was wrong.
+    if !old.allSatisfy(\.isASCII), transcripts.isEmpty, moves.isEmpty { throw RenameRefusal.unsupportedCharacters }
     let mapping = PathMapping(pairs: pairs, home: world.home.path)
 
     try checkKnownConversations(under: old, moving: transcripts, world: world)
@@ -97,10 +121,10 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
     }
     for name in ["settings.json", "settings.local.json"] { _ = try add(project + "/.claude/" + name) }
     _ = try add(project + "/.mcp.json")
-    for move in moves {
-        for name in ((try? FileManager.default.subpathsOfDirectory(atPath: move.from)) ?? []).sorted()
+    for folder in moves.map(\.from) + adopted {
+        for name in ((try? FileManager.default.subpathsOfDirectory(atPath: folder)) ?? []).sorted()
         where name.hasSuffix(".json") && !name.hasPrefix("memory/") {
-            _ = try add(move.from + "/" + name)
+            _ = try add(folder + "/" + name)
         }
     }
     for data in world.dataFolders {
@@ -121,7 +145,7 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
     return RenamePlan(
         request: request, mapping: mapping, moves: moves, files: files, histories: histories, transcripts: transcripts,
         conversations: transcripts.count, memoryNotes: notes,
-        worktrees: worktreePaths(of: URL(fileURLWithPath: project, isDirectory: true), git: git),
+        worktrees: projectWorktrees(in: project, git: git),
         rulesLeft: permissionRules(naming: old, mapping: mapping, project: project, world: world), holdingApps: holding,
         clashingNotes: clashing.sorted()
     )
@@ -182,7 +206,8 @@ private func checkFolders(_ request: RenameRequest, world: RenameWorld) throws {
         guard new != old else { throw RenameRefusal.badName }
     }
     guard new.allSatisfy(\.isASCII) else { throw RenameRefusal.unsupportedCharacters }
-    guard encodedFolderName(new).count <= 200 else { throw RenameRefusal.tooLong }
+    // Claude shortens a longer name, and then its conversation folders cannot be told apart from others.
+    guard encodedFolderName(old).count <= 200, encodedFolderName(new).count <= 200 else { throw RenameRefusal.tooLong }
 
     // The folder that is there: the one being renamed, or the one it was renamed to by hand.
     let present = request.kind == .rename ? old : new
@@ -195,7 +220,11 @@ private func checkFolders(_ request: RenameRequest, world: RenameWorld) throws {
     let real = realPath(present)
     let own = [world.home.path, world.supportDir.path] + world.configFolders.map(\.path) + world.dataFolders.map(\.path)
     let parent = (real as NSString).deletingLastPathComponent
-    if real == "/" || parent == "/Volumes" || own.map(realPath).contains(where: { isFolder($0, orInside: real) }) {
+    // Nothing kept inside these is a project of the person's own.
+    let kept = world.configFolders.flatMap { [$0.path + "/projects", $0.path + "/plugins"] }
+        + world.dataFolders.map(\.path) + [world.supportDir.path]
+    if real == "/" || parent == "/Volumes" || own.map(realPath).contains(where: { isFolder($0, orInside: real) })
+        || kept.map(realPath).contains(where: { isFolder(real, orInside: $0) }) {
         throw RenameRefusal.protectedFolder(present)
     }
 

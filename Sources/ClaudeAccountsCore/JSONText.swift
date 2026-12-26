@@ -23,10 +23,12 @@ enum JSONTextError: Error, Equatable {
 }
 
 struct JSONText {
-    /// A string that a rename changed: a value at `path`, or the key that ends it. Keys are the new ones.
+    /// A string that a rename wrote: a value at `path`, or the key that ends it. Keys are the new ones, and every
+    /// element of an array is in one place, since what is added later moves the rest along.
     struct Place: Hashable {
         var path: [String]
         var isKey: Bool
+        var value: String
     }
 
     private indirect enum Kind {
@@ -66,26 +68,34 @@ struct JSONText {
     // MARK: Renaming
 
     func rewriting(
-        _ mapping: PathMapping, collisions: KeyCollision, only: Set<Place>? = nil
+        _ mapping: PathMapping, collisions: KeyCollision, only: [Place]? = nil
     ) -> (data: Data, changed: Int, removed: [RemovedMember], places: [Place]) {
         var edits: [(range: Range<Int>, text: [UInt8])] = []
         var removed: [RemovedMember] = []
         var places: [Place] = []
         var changed = 0
+        // With `only`, each place may be changed as many times as it was written.
+        var budget = only.map { Dictionary($0.map { ($0, 1) }, uniquingKeysWith: +) }
+        func allowed(_ place: Place) -> Bool {
+            guard budget != nil else { return true }
+            guard let left = budget?[place], left > 0 else { return false }
+            budget?[place] = left - 1
+            return true
+        }
 
-        // `path` names a place as the document has it, `renamed` as it will be.
-        func walk(_ node: Node, path: [String], renamed: [String]) {
+        // `path` finds a member in the document. `shape` names a place as the document has it, `renamed` as it
+        // will be.
+        func walk(_ node: Node, path: [String], shape: [String], renamed: [String]) {
             switch node.kind {
             case .string(let value):
-                let place = Place(path: renamed, isKey: false)
-                if let value, let new = mapping.map(value), only?.contains(place) ?? true {
+                if let value, let new = mapping.map(value), allowed(Place(path: shape, isKey: false, value: value)) {
                     edits.append((node.range, Self.encoded(new)))
-                    places.append(place)
+                    places.append(Place(path: renamed, isKey: false, value: new))
                     changed += 1
                 }
             case .array(let elements):
                 for (index, element) in elements.enumerated() {
-                    walk(element, path: path + [String(index)], renamed: renamed + [String(index)])
+                    walk(element, path: path + [String(index)], shape: shape + ["[]"], renamed: renamed + ["[]"])
                 }
             case .object(let members):
                 var dropped: Set<Int> = []
@@ -106,20 +116,20 @@ struct JSONText {
                 changed += dropped.count
                 for (index, member) in members.enumerated() where !dropped.contains(index) && !untouched.contains(index) {
                     var key = member.key
-                    if let new = mapping.map(member.key), only?.contains(Place(path: renamed + [member.key], isKey: true)) ?? true {
+                    if let new = mapping.map(member.key), allowed(Place(path: shape + [member.key], isKey: true, value: member.key)) {
                         edits.append((member.keyRange, Self.encoded(new)))
                         key = new
-                        places.append(Place(path: renamed + [new], isKey: true))
+                        places.append(Place(path: renamed + [new], isKey: true, value: new))
                         changed += 1
                     }
-                    walk(member.value, path: path + [member.key], renamed: renamed + [key])
+                    walk(member.value, path: path + [member.key], shape: shape + [member.key], renamed: renamed + [key])
                 }
             case .other:
                 break
             }
         }
 
-        walk(root, path: [], renamed: [])
+        walk(root, path: [], shape: [], renamed: [])
         var out = bytes
         for edit in edits.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) {
             out.replaceSubrange(edit.range, with: edit.text)

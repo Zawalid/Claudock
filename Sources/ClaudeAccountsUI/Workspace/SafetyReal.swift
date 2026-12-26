@@ -32,11 +32,16 @@ enum ActivityReal {
         let old = (record.request.old as NSString).lastPathComponent
         let new = (record.request.new as NSString).lastPathComponent
         let reconnect = record.request.kind == .reconnect
-        let detail = switch record.state {
+        var detail = switch record.state {
         case .running: "Stopped part way. Put it back to return everything to where it was."
         case .undone: "Undone."
         case .done: reconnect ? "Its conversations, memory and settings followed the folder." : "The folder, its conversations, memory and settings."
         }
+        // What is left for the person to do is said here, where it stays.
+        if let left = record.leftBehind, !left.isEmpty {
+            detail += "\nStill holds the old path: \(left.joined(separator: ", "))"
+        }
+        if let git = record.gitProblem { detail += "\nGit could not be told where the folder is now. In Terminal, run:\n\(git)" }
         let undoText = record.state == .running
             ? "Everything it had changed goes back to the old name. Quit the Claude apps and sessions that use the folder first."
             : reconnect

@@ -211,4 +211,25 @@ struct RenameUIFixture {
         #expect(app.workspace.sessions.sessions.count == 2)
         #expect(app.workspace.sessions.sessions.allSatisfy { app.missingProjectFolder(of: $0) == f.path })
     }
+
+    @Test func spacesAroundTheNameAreNotPartOfIt() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        let model = RenameModel(app: await f.app(), kind: .rename, old: f.path, new: nil)
+        model.name = " new-name "
+        await model.refresh()
+        #expect(model.plan?.request.new == f.renamed("new-name"))
+    }
+
+    @Test func activityKeepsWhatStillNeedsAHand() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        try UIBox.writeJSON(["folder": f.path], to: f.box.home.appendingPathComponent(".claude/extra.json"))
+        let app = await f.app()
+        let model = RenameModel(app: app, kind: .rename, old: f.path, new: nil)
+        model.name = "new-name"
+        await model.refresh()
+        #expect(await model.run())
+        #expect(app.toast == "Renamed to new-name. Activity lists what still needs a hand.")
+        let entry = try #require(app.workspace.safety.entries.first { $0.rename != nil })
+        #expect(entry.detail.contains("Still holds the old path") && entry.detail.contains("extra.json"))
+    }
 }

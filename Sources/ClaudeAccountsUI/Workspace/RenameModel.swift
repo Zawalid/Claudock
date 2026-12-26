@@ -60,8 +60,12 @@ final class RenameModel: Identifiable {
         var parts: [String] = []
         if plan.conversations > 0 { parts.append(Words.plural(plan.conversations, "conversation")) }
         if plan.memoryNotes > 0 { parts.append(Words.plural(plan.memoryNotes, "memory note")) }
-        // The list holds the main working tree too.
-        if plan.worktrees.count > 1 { parts.append(Words.plural(plan.worktrees.count - 1, "worktree")) }
+        // Only those inside the folder move with it; the list also holds the folder itself and any kept elsewhere.
+        let folders = [plan.request.old, plan.request.new]
+        let inside = plan.worktrees.filter { path in
+            !folders.contains(path) && folders.contains { path.hasPrefix($0 + "/") }
+        }.count
+        if inside > 0 { parts.append(Words.plural(inside, "worktree")) }
         if accountsTouched > 0 { parts.append("settings in \(Words.plural(accountsTouched, "account"))") }
         return parts.isEmpty ? "Claude keeps nothing for this folder yet." : parts.joined(separator: ", ")
     }
@@ -85,12 +89,14 @@ final class RenameModel: Identifiable {
 
     /// Nil while the name is empty or still the folder's own.
     private var request: RenameRequest? {
+        // Spaces around a typed name are not meant. A chosen folder is taken as it is.
+        let typed = kind == .rename ? name.trimmingCharacters(in: .whitespacesAndNewlines) : name
         let new: String
         switch kind {
-        case .rename: new = (old as NSString).deletingLastPathComponent + "/" + name
-        case .reconnect: new = name
+        case .rename: new = (old as NSString).deletingLastPathComponent + "/" + typed
+        case .reconnect: new = typed
         }
-        return name.isEmpty || new == old ? nil : RenameRequest(kind: kind, old: old, new: new)
+        return typed.isEmpty || new == old ? nil : RenameRequest(kind: kind, old: old, new: new)
     }
 
     private func replan() {
@@ -236,10 +242,8 @@ extension AppModel {
         if !outcome.keptBeside.isEmpty {
             text += ". Kept beside the notes already there: \(outcome.keptBeside.joined(separator: ", "))"
         }
-        if let git = outcome.gitProblem { text += ". \(git)" }
-        if !outcome.leftBehind.isEmpty {
-            text += ". The old path is still in \(outcome.leftBehind.joined(separator: ", "))"
-        }
+        // A passing message would cut a path or a command short.
+        if outcome.gitProblem != nil || !outcome.leftBehind.isEmpty { text += ". Activity lists what still needs a hand." }
         guard !undone else { return notify(text) }
         let stamp = outcome.record.stamp
         notify(text, actionLabel: "Undo") { [weak self] in

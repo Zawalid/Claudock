@@ -50,3 +50,77 @@ public func repairWorktrees(at folder: URL, worktrees: [String], git: GitRunner)
         return "git -C \(quoted[0]) worktree repair" + quoted.dropFirst().map { " " + $0 }.joined()
     }
 }
+
+// MARK: - Repositories inside a project
+
+private let builtFolders: Set<String> = [
+    ".git", ".build", "node_modules", "build", "target", "dist", "DerivedData", "Pods", ".venv", "venv", ".next",
+]
+
+/// The folders at or inside `folder` whose git links are full paths: its own repository, repositories nested in it
+/// that have worktrees, and worktrees in it of a repository kept elsewhere. `mapping` turns a link not yet
+/// repaired into where that is now.
+func linkedRepositories(in folder: String, mapping: PathMapping?) -> [String] {
+    let fm = FileManager.default
+    var out: [String] = []
+    func look(_ path: String, depth: Int) {
+        let dot = path + "/.git"
+        var directory: ObjCBool = false
+        if fm.fileExists(atPath: dot, isDirectory: &directory) {
+            if depth == 0 {
+                out.append(path)
+            } else if directory.boolValue {
+                if fm.fileExists(atPath: dot + "/worktrees") { out.append(path) }
+            } else if let owner = owner(of: dot), !isFolder(mapping?.map(owner) ?? owner, orInside: folder) {
+                out.append(path)
+            }
+        }
+        guard depth < 4 else { return }
+        for name in ((try? fm.contentsOfDirectory(atPath: path)) ?? []).sorted() where !builtFolders.contains(name) {
+            let child = path + "/" + name
+            guard (try? fm.attributesOfItem(atPath: child))?[.type] as? FileAttributeType == .typeDirectory else { continue }
+            look(child, depth: depth + 1)
+        }
+    }
+    look(folder, depth: 0)
+    return out
+}
+
+/// The repository a `.git` file says it is a worktree of; nil when it says something else, as a submodule's does.
+private func owner(of dot: String) -> String? {
+    guard let text = try? String(contentsOfFile: dot, encoding: .utf8), text.hasPrefix("gitdir: "),
+          let end = text.range(of: "/.git/worktrees/")
+    else { return nil }
+    let path = String(text[text.index(text.startIndex, offsetBy: 8)..<end.lowerBound])
+    if path.hasPrefix("/") { return path }
+    let base = URL(fileURLWithPath: (dot as NSString).deletingLastPathComponent, isDirectory: true)
+    return URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL.path
+}
+
+/// Every worktree a rename of `folder` touches, its own repository's first. A session in one has to be closed.
+func projectWorktrees(in folder: String, git: GitRunner) -> [String] {
+    var out = worktreePaths(of: URL(fileURLWithPath: folder, isDirectory: true), git: git)
+    for repository in linkedRepositories(in: folder, mapping: nil) where repository != folder {
+        // The first one listed is the repository itself. A worktree of one kept elsewhere lists that one's.
+        guard FileManager.default.fileExists(atPath: repository + "/.git/worktrees") else { continue }
+        for path in worktreePaths(of: URL(fileURLWithPath: repository, isDirectory: true), git: git).dropFirst()
+        where !out.contains(path) {
+            out.append(path)
+        }
+    }
+    return out
+}
+
+/// Tells every repository in `folder`, which has just moved, where it and its worktrees are. Nil when done;
+/// otherwise the commands to run by hand.
+func repairRepositories(in folder: String, mapping: PathMapping, git: GitRunner) -> String? {
+    let commands = linkedRepositories(in: folder, mapping: mapping).compactMap { repository -> String? in
+        let url = URL(fileURLWithPath: repository, isDirectory: true)
+        // One deleted by hand is still listed, and naming it makes git fail.
+        let inner = worktreePaths(of: url, git: git)
+            .map { mapping.map($0) ?? $0 }
+            .filter { $0 != repository && isFolder($0, orInside: folder) && FileManager.default.fileExists(atPath: $0) }
+        return repairWorktrees(at: url, worktrees: inner, git: git)
+    }
+    return commands.isEmpty ? nil : commands.joined(separator: "\n")
+}

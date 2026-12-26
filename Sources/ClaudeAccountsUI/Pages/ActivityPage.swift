@@ -193,7 +193,7 @@ private struct ActivityRow: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(entry.undone ? Tone.soft : Tone.text)
                     .strikethrough(entry.undone, color: Tone.faint)
-                Text(entry.detail).font(.system(size: 13)).foregroundStyle(Tone.soft)
+                Text(entry.detail).font(.system(size: 13)).foregroundStyle(Tone.soft).textSelection(.enabled)
                     .frame(maxWidth: 640, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -80,7 +80,7 @@ struct RenameProjectSheet: View {
     private var folders: some View {
         VStack(alignment: .leading, spacing: 6) {
             row("Old folder", short(rename.old))
-            row("Is now", short(rename.name))
+            row("Is now", short(rename.plan?.request.new ?? rename.name))
         }
     }
 

@@ -21,6 +21,7 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
     case alreadyUndone
     case unfinished
     case renamedSince(String)
+    case interrupted(String)
 
     public var errorDescription: String? {
         switch self {
@@ -29,11 +30,11 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
         case .nameTaken:
             "Something there already has that name. Choose another."
         case .unsupportedCharacters:
-            "Use plain English letters, digits and punctuation. How Claude names folders with other characters has not been checked."
+            "Use plain English letters, digits and punctuation. How Claude names folders with other characters has not been checked, so conversations could be left behind."
         case .tooLong:
-            "That path is too long for Claude to keep its conversations under. Choose a shorter name."
+            "The path is too long. Claude shortens long paths in a way this app cannot follow, so conversations would be left behind."
         case .protectedFolder(let path):
-            "\(path) is, or holds, a folder Claude or this app needs. It cannot be renamed here."
+            "\(path) belongs to Claude or this app, or holds a folder that does. It cannot be renamed here."
         case .link(let path):
             "\(path) is a link to another folder. Rename the folder it points to."
         case .missing(let path):
@@ -50,6 +51,8 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
             "That rename has already been undone."
         case .unfinished:
             "That rename was interrupted. Put it back instead."
+        case .interrupted(let name):
+            "A rename of \(name) stopped part way. Open Activity and choose Put it back first."
         case .renamedSince(let path):
             "\(path) has been renamed again since. Undo the later rename first."
         case .sharedFolder(let other):
@@ -110,12 +113,15 @@ public struct ConversationFolder: Equatable, Sendable {
     public var transcripts: [URL]
 }
 
-/// The folders of `projects` that belong to `project` and what is inside it. `projects` may be a link.
-public func conversationFolders(for project: String, in projects: URL) throws -> [ConversationFolder] {
+/// The folders of `projects` that belong to `project` and what is inside it. `projects` may be a link. The names in
+/// `leaving` are not looked at.
+public func conversationFolders(for project: String, in projects: URL, leaving: Set<String> = []) throws -> [ConversationFolder] {
     let fm = FileManager.default
     let base = URL(fileURLWithPath: realPath(projects.path), isDirectory: true)
     let exact = encodedFolderName(project)
-    let names = ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).filter { $0 == exact || $0.hasPrefix(exact + "-") }
+    let names = ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).filter {
+        ($0 == exact || $0.hasPrefix(exact + "-")) && !leaving.contains($0)
+    }
     var out: [ConversationFolder] = []
     for name in names.sorted() {
         let url = base.appendingPathComponent(name, isDirectory: true)
@@ -133,6 +139,37 @@ public func conversationFolders(for project: String, in projects: URL) throws ->
         out.append(ConversationFolder(url: url, folder: name == exact ? project : inside[0], transcripts: transcripts))
     }
     return out
+}
+
+/// Folders already named for `moved` that hold conversations of `project`: someone moved them there by hand. Their
+/// transcripts are the ones that still say they ran in `project`.
+public func handMovedFolders(from project: String, to moved: String, in projects: URL) -> [ConversationFolder] {
+    let fm = FileManager.default
+    let base = URL(fileURLWithPath: realPath(projects.path), isDirectory: true)
+    let exact = encodedFolderName(moved)
+    let names = ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).filter { $0 == exact || $0.hasPrefix(exact + "-") }
+    return names.sorted().compactMap { name -> ConversationFolder? in
+        let url = base.appendingPathComponent(name, isDirectory: true)
+        let files = ((try? fm.contentsOfDirectory(atPath: url.path)) ?? []).filter { $0.hasSuffix(".jsonl") }.sorted()
+        var old: [URL] = []
+        var folder: String?
+        // Which of the two folders its name is made from: a folder inside `project` can look like `moved`.
+        var namedForOld = false
+        var namedForNew = false
+        for transcript in files.map({ url.appendingPathComponent($0) }) {
+            guard let recorded = recordedFolder(of: transcript) else { continue }
+            if isFolder(recorded, orInside: project) {
+                old.append(transcript)
+                folder = folder ?? recorded
+                namedForOld = namedForOld || encodedFolderName(recorded) == name
+                namedForNew = namedForNew || encodedFolderName(moved + recorded.dropFirst(project.count)) == name
+            } else if isFolder(recorded, orInside: moved) {
+                namedForNew = namedForNew || encodedFolderName(recorded) == name
+            }
+        }
+        guard namedForNew, !namedForOld, let folder else { return nil }
+        return ConversationFolder(url: url, folder: folder, transcripts: old)
+    }
 }
 
 func isFolder(_ path: String, orInside folder: String) -> Bool {
