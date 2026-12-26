@@ -10,7 +10,7 @@ enum ActivityReal {
 
     static func entries(
         journal: [JournalEntry], accounts: [AccountCopy], home: URL, snapshots: [SnapshotRow], name: (String) -> String,
-        since: Date = .distantPast
+        renames: [RenameRecord] = [], since: Date = .distantPast
     ) -> [ActivityEntry] {
         // A change that failed before it wrote anything leaves an empty backup: there is nothing to show or undo.
         var result = journal.filter { !$0.paths.isEmpty }.map { entry(for: $0, accounts: accounts, home: home, name: name) }
@@ -21,7 +21,33 @@ enum ActivityReal {
                 kind: .backup, canUndo: false
             ))
         }
+        // One that stopped part way is shown however old it is.
+        for record in renames where record.state == .running || record.date >= since {
+            result.append(entry(for: record))
+        }
         return result.sorted { $0.date > $1.date }
+    }
+
+    static func entry(for record: RenameRecord) -> ActivityEntry {
+        let old = (record.request.old as NSString).lastPathComponent
+        let new = (record.request.new as NSString).lastPathComponent
+        let reconnect = record.request.kind == .reconnect
+        let detail = switch record.state {
+        case .running: "Stopped part way. Put it back to return everything to where it was."
+        case .undone: "Undone."
+        case .done: reconnect ? "Its conversations, memory and settings followed the folder." : "The folder, its conversations, memory and settings."
+        }
+        let undoText = record.state == .running
+            ? "Everything it had changed goes back to the old name. Quit the Claude apps and sessions that use the folder first."
+            : reconnect
+            ? "What the reconnect moved goes back to the old name. What was made since stays with \(new), and the folder on disk is not touched."
+            : "The folder gets the name \(old) back, with everything made under \(new). Quit the Claude apps and sessions that use it first."
+        return ActivityEntry(
+            id: "rename-" + record.stamp, date: record.date, account: nil,
+            what: reconnect ? "Reconnected \(old) to \(new)" : "Renamed \(old) to \(new)", detail: detail, kind: .project,
+            canUndo: record.state != .undone, undone: record.state == .undone, undoText: undoText, rename: record.stamp,
+            interrupted: record.state == .running
+        )
     }
 
     /// Accounts whose folders hold any of the paths.

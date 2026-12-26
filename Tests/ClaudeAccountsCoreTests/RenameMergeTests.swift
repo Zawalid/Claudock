@@ -116,3 +116,9 @@ extension RenameBox {
     #expect(entry["allowedTools"] as? [String] == ["Bash(ls)", "Stale"])
     #expect((entry["mcpServers"] as? [String: Any])?.keys.sorted() == ["old"])
 }
+
+@Test func thePlanListsTheNotesThatWillBeKeptBeside() throws {
+    let box = try RenameBox.reconnect(); defer { box.cleanup() }
+    let request = RenameRequest(kind: .reconnect, old: box.project, new: box.new)
+    #expect(try planRename(request, in: box.world, git: noGit).clashingNotes == ["shared.md"])
+}

@@ -74,6 +74,22 @@ struct ProjectPage: View {
 
     // MARK: Head
 
+    private func folderPath(_ project: WorkProject) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "folder").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
+            Text(project.path).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Tone.soft).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    private func folderActions(_ project: WorkProject) -> some View {
+        HStack(spacing: 8) {
+            Button("Show in Finder") { showInFinder(project) }.buttonStyle(.quietSmall).fixedSize()
+            if let folder = project.full {
+                Button("Rename folder...") { model.presentProjectRename(of: folder) }.buttonStyle(.quietSmall).fixedSize()
+            }
+        }
+    }
+
     private func head(_ project: WorkProject, preferred: String) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
@@ -81,10 +97,16 @@ struct ProjectPage: View {
                     .font(.system(size: 28, weight: .bold)).tracking(-0.4)
                     .foregroundStyle(Tone.text)
                     .accessibilityAddTraits(.isHeader)
-                HStack(spacing: 8) {
-                    Image(systemName: "folder").font(.system(size: 11.5)).foregroundStyle(Tone.faint)
-                    Text(project.path).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Tone.soft).lineLimit(1).truncationMode(.middle)
-                    Button("Show in Finder") { showInFinder(project) }.buttonStyle(.quietSmall)
+                // The actions go under the path when the two do not fit beside each other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        folderPath(project)
+                        folderActions(project)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        folderPath(project)
+                        folderActions(project)
+                    }
                 }
             }
             Spacer(minLength: 12)

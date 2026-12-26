@@ -37,6 +37,52 @@ final class RenameModel: Identifiable {
         if new != nil { replan() }
     }
 
+    // MARK: What the sheet says
+
+    /// The accounts that hold something of the project.
+    private var accountsTouched: Int {
+        guard let plan else { return 0 }
+        let home = app.dependencies.context.home
+        let paths = plan.files + plan.histories
+        var ids = Set(plan.holdingApps)
+        ids.formUnion(ActivityReal.owners(of: paths, accounts: app.accounts, home: home).map(\.id))
+        // The main folder and its settings file belong to the default account, which may not name them.
+        let main = home.appendingPathComponent(".claude").path
+        if paths.contains(where: { $0 == main + ".json" || $0.hasPrefix(main + "/") }),
+           let account = app.accounts.first(where: \.isDefault) {
+            ids.insert(account.id)
+        }
+        return ids.count
+    }
+
+    var comingAlong: String {
+        guard let plan else { return "" }
+        var parts: [String] = []
+        if plan.conversations > 0 { parts.append(Words.plural(plan.conversations, "conversation")) }
+        if plan.memoryNotes > 0 { parts.append(Words.plural(plan.memoryNotes, "memory note")) }
+        // The list holds the main working tree too.
+        if plan.worktrees.count > 1 { parts.append(Words.plural(plan.worktrees.count - 1, "worktree")) }
+        if accountsTouched > 0 { parts.append("settings in \(Words.plural(accountsTouched, "account"))") }
+        return parts.isEmpty ? "Claude keeps nothing for this folder yet." : parts.joined(separator: ", ")
+    }
+
+    var staying: String {
+        guard let plan else { return "" }
+        var parts = ["words inside conversations"]
+        if !plan.rulesLeft.isEmpty {
+            let count = plan.rulesLeft.count
+            parts.append("\(Words.plural(count, "permission rule")) that \(count == 1 ? "names" : "name") the old path")
+        }
+        if hasBuiltPackages { parts.append("installed packages may need rebuilding") }
+        return parts.joined(separator: "; ")
+    }
+
+    private var hasBuiltPackages: Bool {
+        guard let request else { return false }
+        let folder = kind == .rename ? request.old : request.new
+        return ["node_modules", ".venv", ".build"].contains { FileManager.default.fileExists(atPath: folder + "/" + $0) }
+    }
+
     /// Nil while the name is empty or still the folder's own.
     private var request: RenameRequest? {
         let new: String
@@ -96,7 +142,7 @@ final class RenameModel: Identifiable {
                 blockers = await app.renameBlockers(for: now)
                 guard blockers.isEmpty else { return }
                 do {
-                    outcome = try await Self.perform(now, in: world)
+                    outcome = try await Self.perform(now, in: world, at: app.dependencies.now())
                 } catch {
                     failure = error.localizedDescription
                 }
@@ -117,8 +163,8 @@ final class RenameModel: Identifiable {
     }
 
     @concurrent
-    private nonisolated static func perform(_ plan: RenamePlan, in world: RenameWorld) async throws -> RenameOutcome {
-        try performRename(plan, world: world)
+    private nonisolated static func perform(_ plan: RenamePlan, in world: RenameWorld, at now: Date) async throws -> RenameOutcome {
+        try performRename(plan, world: world, now: now)
     }
 }
 
@@ -136,6 +182,27 @@ extension AppModel {
         _ plan: RenamePlan, _ world: RenameWorld, _ lister: any ProcessLister, _ processes: any ProcessInspector
     ) async -> [RenameBlocker] {
         ClaudeAccountsCore.renameBlockers(plan, world: world, lister: lister, processes: processes)
+    }
+
+    /// The folder to look for again when a conversation's own is gone, or nil when there is nothing to reconnect.
+    func missingProjectFolder(of session: WorkSession) -> String? {
+        guard !session.cwd.isEmpty else { return nil }
+        return missingFolder(above: session.cwd) { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    func presentProjectRename(of folder: String) {
+        let rename = RenameModel(app: self, kind: .rename, old: folder, new: nil)
+        present { RenameProjectSheet(app: self, rename: rename) }
+    }
+
+    /// Asks for the folder it became, then shows what reconnecting would do.
+    func chooseReconnect(for missing: String) async {
+        let parent = URL(fileURLWithPath: (missing as NSString).deletingLastPathComponent, isDirectory: true)
+        guard let chosen = await FolderChooser.choose(
+            prompt: "Choose the folder that \((missing as NSString).lastPathComponent) was renamed or moved to", startingAt: parent
+        ) else { return }
+        let rename = RenameModel(app: self, kind: .reconnect, old: missing, new: chosen.path)
+        present { RenameProjectSheet(app: self, rename: rename) }
     }
 
     /// The words for one thing that has to be closed.

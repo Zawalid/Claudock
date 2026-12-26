@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Rename a project folder without losing what Claude keeps for it: on a project's page, choose Rename folder. Its
+  conversations, memory, settings and place in Claude's apps follow the new name. You see what comes along and what
+  has to be closed first, and you can undo it from Activity. For a folder you already renamed or moved yourself,
+  choose Find the folder on one of its conversations.
 - The menu could show a 5-hour number from a window that had already ended as if it were current. When an account's
   Claude is open but has stopped saving its numbers, Claudock now says what it last read and claims no room for it.
 - Claude's app can stop saving its numbers until you right-click its menu bar icon. Claudock now tells you to do that,

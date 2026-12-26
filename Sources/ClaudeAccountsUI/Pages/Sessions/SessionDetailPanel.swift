@@ -69,6 +69,10 @@ struct SessionDetailPanel: View {
                     Label("No project", systemImage: "bubble.left").foregroundStyle(Tone.faint)
                 } else if store.project(id: session.project) == nil {
                     Label("\(session.project) (folder gone)", systemImage: "folder").foregroundStyle(Tone.faint)
+                    if let missing = model.missingProjectFolder(of: session) {
+                        Button("Find the folder...") { Task { await model.chooseReconnect(for: missing) } }
+                            .buttonStyle(.quietSmall)
+                    }
                 } else {
                     Button { model.selection = .project(session.project) } label: {
                         Label(session.project, systemImage: "folder")

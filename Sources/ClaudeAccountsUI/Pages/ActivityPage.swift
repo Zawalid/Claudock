@@ -122,7 +122,7 @@ struct ActivityPage: View {
     }
 
     private var footer: some View {
-        WatchFootnote(text: "Listed here: the changes this app backed up before making them, such as conversations brought in, library and instruction edits, plugin changes and restores. Adding, renaming or removing an account, sharing switches and the Terminal lines are not listed. The last 90 days are shown; the backups are kept until you delete them.")
+        WatchFootnote(text: "Listed here: the changes this app backed up before making them, such as conversations brought in, library and instruction edits, plugin changes, restores and project renames. Adding, renaming or removing an account, sharing switches and the Terminal lines are not listed. The last 90 days are shown; the backups are kept until you delete them.")
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 16)
             .overlay(alignment: .top) { Rectangle().fill(Tone.line).frame(height: 1) }
@@ -133,10 +133,17 @@ struct ActivityPage: View {
 
     private func askUndo(_ entry: ActivityEntry) {
         model.presentSafetyConfirm(
-            symbol: Glyph.undo, title: "Undo \"\(entry.what)\"?",
-            body: entry.undoText ?? "Files added by this change go to the Trash and replaced files come back from the backup.", ok: "Undo it"
+            symbol: Glyph.undo, title: entry.interrupted ? "Put \"\(entry.what)\" back?" : "Undo \"\(entry.what)\"?",
+            body: entry.undoText ?? "Files added by this change go to the Trash and replaced files come back from the backup.",
+            ok: entry.interrupted ? "Put it back" : "Undo it"
         ) {
-            Task { await model.safetyFiles.undo(entry) }
+            Task {
+                if let stamp = entry.rename {
+                    entry.interrupted ? await model.putBackRename(stamp: stamp) : await model.undoRename(stamp: stamp)
+                } else {
+                    await model.safetyFiles.undo(entry)
+                }
+            }
         }
     }
 
@@ -205,10 +212,11 @@ private struct ActivityRow: View {
                 if entry.undone {
                     Tag("Undone")
                 } else if entry.canUndo {
-                    Button(action: undo) { WatchActionLabel(symbol: Glyph.undo, title: "Undo") }.buttonStyle(.lineSmall)
+                    Button(action: undo) { WatchActionLabel(symbol: Glyph.undo, title: entry.interrupted ? "Put it back" : "Undo") }
+                        .buttonStyle(.lineSmall)
                 }
             }
-            .frame(width: 84, alignment: .trailing)
+            .frame(width: 104, alignment: .trailing)
         }
         .padding(.vertical, 11)
         .background {

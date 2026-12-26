@@ -26,6 +26,8 @@ public struct RenamePlan: Equatable, Sendable {
     public var rulesLeft: [String]
     /// Ids of the accounts whose app data is among `files`.
     public var holdingApps: [String]
+    /// Memory notes that both folders have under one name: reconnecting keeps the incoming one under another.
+    public var clashingNotes: [String] = []
 }
 
 public func planRename(_ request: RenameRequest, in world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
@@ -38,6 +40,7 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
     var moves: [FolderMove] = []
     var transcripts: [String] = []
     var notes = 0
+    var clashing: [String] = []
     let oldName = encodedFolderName(old)
     let newName = encodedFolderName(new)
     for store in world.projectStores {
@@ -58,6 +61,7 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
             if from != to { moves.append(FolderMove(from: from, to: to, merges: merges)) }
             transcripts += folder.transcripts.map { from + "/" + $0.lastPathComponent }
             notes += memoryNotes(in: from)
+            if merges { clashing += clashingNotes(from + "/memory", to + "/memory") }
             // The same folder may be named through a link, by each config folder.
             for config in world.configFolders where realPath(config.path + "/projects") == store {
                 pairs.append(.init(old: config.path + "/projects/" + name, new: config.path + "/projects/" + renamed))
@@ -118,8 +122,19 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
         request: request, mapping: mapping, moves: moves, files: files, histories: histories, transcripts: transcripts,
         conversations: transcripts.count, memoryNotes: notes,
         worktrees: worktreePaths(of: URL(fileURLWithPath: project, isDirectory: true), git: git),
-        rulesLeft: permissionRules(naming: old, mapping: mapping, project: project, world: world), holdingApps: holding
+        rulesLeft: permissionRules(naming: old, mapping: mapping, project: project, world: world), holdingApps: holding,
+        clashingNotes: clashing.sorted()
     )
+}
+
+private func clashingNotes(_ incoming: String, _ kept: String) -> [String] {
+    let fm = FileManager.default
+    return ((try? fm.subpathsOfDirectory(atPath: incoming)) ?? []).filter { name in
+        var isDirectory: ObjCBool = false
+        return name != "MEMORY.md" && fm.fileExists(atPath: incoming + "/" + name, isDirectory: &isDirectory)
+            && !isDirectory.boolValue && fm.fileExists(atPath: kept + "/" + name)
+            && !fm.contentsEqual(atPath: incoming + "/" + name, andPath: kept + "/" + name)
+    }
 }
 
 // MARK: - What has to be closed

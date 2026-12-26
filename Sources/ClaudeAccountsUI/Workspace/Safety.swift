@@ -5,7 +5,7 @@ import Observation
 
 /// What kind of change an entry of the log is.
 enum ActivityKind: String, CaseIterable, Identifiable, Sendable {
-    case bring, share, launcher, backup, layout, add, instructions, plugin, mcp, terminal, settings, library
+    case bring, share, launcher, backup, layout, add, instructions, plugin, mcp, terminal, settings, library, project
 
     var id: String { rawValue }
 
@@ -23,6 +23,7 @@ enum ActivityKind: String, CaseIterable, Identifiable, Sendable {
         case .terminal: return "Terminal"
         case .settings: return "Settings"
         case .library: return "Library"
+        case .project: return "Projects"
         }
     }
 
@@ -40,6 +41,7 @@ enum ActivityKind: String, CaseIterable, Identifiable, Sendable {
         case .terminal: return "terminal"
         case .settings: return "gearshape"
         case .library: return "books.vertical"
+        case .project: return "folder"
         }
     }
 }
@@ -58,6 +60,10 @@ struct ActivityEntry: Identifiable, Hashable, Sendable {
     var journal: String?
     /// What undoing this very change does, read from its backup. Nil when it cannot be undone.
     var undoText: String?
+    /// The record of a project rename: those are undone from their own record, not from a backup.
+    var rename: String?
+    /// The rename stopped part way, so what it offers is putting things back.
+    var interrupted = false
 }
 
 struct ActivityFilter: Equatable, Sendable {

@@ -34,10 +34,11 @@ final class SafetyFilesModel {
         let root = dependencies.context.backupsRoot
         let since = dependencies.now().addingTimeInterval(-Double(ActivityReal.days) * 86_400)
         let journal = await Self.read(root: root, since: since)
+        let renames = await Self.readRenames(dependencies.context.supportDir)
         guard mine == generation else { return }
         let entries = ActivityReal.entries(
             journal: journal, accounts: accounts(), home: dependencies.context.home, snapshots: snapshots(), name: name,
-            since: since
+            renames: renames, since: since
         )
         store.load(entries: entries, capped: journal.count >= ActivityReal.limit)
         loadedAt = dependencies.now()
@@ -47,6 +48,11 @@ final class SafetyFilesModel {
     @concurrent
     private nonisolated static func read(root: URL, since: Date) async -> [JournalEntry] {
         readChangeJournal(root: root, since: since, limit: ActivityReal.limit)
+    }
+
+    @concurrent
+    private nonisolated static func readRenames(_ supportDir: URL) async -> [RenameRecord] {
+        renameRecords(in: supportDir)
     }
 
     /// Undoes the change of `entry` after the person confirmed: added files go to the Trash and replaced files come

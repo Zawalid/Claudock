@@ -144,4 +144,71 @@ struct RenameUIFixture {
         #expect(app.selection == .project("new-name"))
         #expect(app.toast == "Renamed to new-name")
     }
+
+    @Test func theSheetSaysWhatComesAlong() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        try FileManager.default.createDirectory(atPath: f.path + "/node_modules", withIntermediateDirectories: true)
+        let model = RenameModel(app: await f.app(), kind: .rename, old: f.path, new: nil)
+        model.name = "new-name"
+        await model.refresh()
+        #expect(model.comingAlong == "1 conversation, settings in 1 account")
+        #expect(model.staying == "words inside conversations; installed packages may need rebuilding")
+    }
+
+    @Test func activityListsTheRenameAndUndoesIt() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        let app = await f.app()
+        let model = RenameModel(app: app, kind: .rename, old: f.path, new: nil)
+        model.name = "new-name"
+        await model.refresh()
+        #expect(await model.run())
+
+        let entry = try #require(app.workspace.safety.entries.first { $0.rename != nil })
+        #expect(entry.what == "Renamed old-name to new-name")
+        #expect(entry.kind == .project && entry.canUndo && !entry.interrupted)
+
+        await app.undoRename(stamp: try #require(entry.rename))
+        #expect(f.exists(f.path) && !f.exists(f.renamed("new-name")))
+        let after = try #require(app.workspace.safety.entries.first { $0.rename != nil })
+        #expect(after.undone && !after.canUndo)
+    }
+
+    @Test func anUnfinishedRenameIsOfferedBack() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        let app = await f.app()
+        let model = RenameModel(app: app, kind: .rename, old: f.path, new: nil)
+        model.name = "new-name"
+        await model.refresh()
+        #expect(await model.run())
+        // As a crash would leave it: every step taken, never marked finished.
+        let stamp = try #require(renameRecords(in: f.box.support).first?.stamp)
+        let file = f.box.support.appendingPathComponent("renames/\(stamp)/record.json")
+        var record = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        record["state"] = "running"
+        try JSONSerialization.data(withJSONObject: record).write(to: file)
+
+        await app.safetyFiles.reload()
+        let entry = try #require(app.workspace.safety.entries.first { $0.rename != nil })
+        #expect(entry.interrupted && entry.canUndo)
+
+        await app.putBackRename(stamp: stamp)
+        #expect(f.exists(f.path) && f.recordCwd == f.path)
+        #expect(app.workspace.safety.entries.allSatisfy { $0.rename == nil })
+        #expect(app.toast == "Put back")
+    }
+
+    @Test func aGoneSessionOffersTheHighestMissingFolder() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        try UIBox.writeJSON([
+            "sessionId": "local_b", "cliSessionId": "22222222-2222-4222-8222-222222222222", "cwd": f.path + "/api",
+            "title": "In a subfolder", "isArchived": false, "lastActivityAt": 900,
+        ], to: f.box.alphaSessions.appendingPathComponent("local_b.json"))
+        try FileManager.default.createDirectory(atPath: f.path + "/api", withIntermediateDirectories: true)
+        let app = await f.app()
+        #expect(app.workspace.sessions.sessions.allSatisfy { app.missingProjectFolder(of: $0) == nil })
+
+        try FileManager.default.moveItem(atPath: f.path, toPath: f.renamed("moved"))
+        #expect(app.workspace.sessions.sessions.count == 2)
+        #expect(app.workspace.sessions.sessions.allSatisfy { app.missingProjectFolder(of: $0) == f.path })
+    }
 }
