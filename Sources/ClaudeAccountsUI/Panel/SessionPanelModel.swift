@@ -54,8 +54,6 @@ final class SessionPanelModel {
     private(set) var composer: PanelComposer?
     /// What that session is to do, kept while the panel is away.
     var task = ""
-    /// Changes each time the panel opens, so the search field takes the keyboard again.
-    private(set) var openings = 0
     /// The ends of older conversations that have been looked at.
     private(set) var looked: [String: LiveTranscript] = [:]
     /// The conversations that hold the words typed.
@@ -90,7 +88,6 @@ final class SessionPanelModel {
         replying = false
         answering = false
         composer = nil
-        openings += 1
         looked = [:]
         arrange()
         nameProjects()

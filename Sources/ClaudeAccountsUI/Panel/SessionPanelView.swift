@@ -131,7 +131,6 @@ private struct PanelSearchRow: View {
         .frame(height: 62)
         // Also when a new session is left: what was searched is still there.
         .onAppear { takeBack() }
-        .onChange(of: state.openings) { focused = true }
         .onChange(of: state.menu) { _, menu in
             guard menu != .actions else { return }
             takeBack()
@@ -144,9 +143,9 @@ private struct PanelSearchRow: View {
 
     private func takeBack() {
         focused = true
-        // A field that takes the keyboard back selects its words; the next letter would replace them.
         Task {
-            try? await Task.sleep(for: .milliseconds(30))
+            await holdKeyboard($focused) { !state.replying && state.menu != .actions }
+            // A field that takes the keyboard back selects its words; the next letter would replace them.
             (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
         }
     }

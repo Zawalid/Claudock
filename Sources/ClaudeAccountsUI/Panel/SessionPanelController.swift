@@ -138,18 +138,24 @@ final class SessionPanelController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
 
+        window.contentView = Self.content(state)
+        self.window = window
+        return window
+    }
+
+    /// The blur with the panel drawn on it.
+    static func content(_ state: SessionPanelModel) -> NSView {
+        let size = SessionPanelView.size
         let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         glass.material = .popover
         glass.blendingMode = .behindWindow
         glass.state = .active
-        glass.maskImage = Self.mask(radius: SessionPanelView.radius)
+        glass.maskImage = mask(radius: SessionPanelView.radius)
         let host = NSHostingView(rootView: SessionPanelView(state: state))
         host.frame = glass.bounds
         host.autoresizingMask = [.width, .height]
         glass.addSubview(host)
-        window.contentView = glass
-        self.window = window
-        return window
+        return glass
     }
 
     /// A stretchable rounded shape, so the blur behind the window has the panel's corners.

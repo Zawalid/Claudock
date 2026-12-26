@@ -18,7 +18,10 @@ struct PanelComposerView: View {
             }
             .frame(height: SessionPanelView.size.height - 62)
         }
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            Task { await holdKeyboard($focused) { state.menu == nil } }
+        }
         // What was written before is carried on, not replaced by the next letter.
         .onChange(of: focused) { _, focused in
             if focused { cursor = TextSelection(insertionPoint: state.task.endIndex) }

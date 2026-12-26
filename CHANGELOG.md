@@ -9,6 +9,8 @@
 - Claude saves its numbers every fifteen minutes, often some seconds late, and Claudock then missed when a window had
   begun. It no longer does.
 - A window seen to begin days earlier could make Claudock drop a fresh 5-hour number.
+- The panel takes typing as soon as it opens. Its search field could be left without the keyboard until you clicked
+  it, and so could the task box of a new session.
 
 ## [0.5.0] - 2026-12-25
 
