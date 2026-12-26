@@ -147,6 +147,15 @@ public final class BackupSession {
         refreshed.append(BackupManifest.Refreshed(path: value, backup: target.path))
     }
 
+    /// Copies `path` as `backupAndRecordRefresh` does and says where the copy is.
+    func copy(_ path: URL) throws -> String {
+        try backupAndRecordRefresh(path)
+        guard let entry = refreshed.first(where: { $0.path == path.path }) else {
+            throw BackupError.cannotBackUp(path: path.path, reason: "it was not copied")
+        }
+        return entry.backup
+    }
+
     /// Writes `manifest.json` atomically. Safe to call more than once; the last call wins.
     public func finish() throws {
         let manifest = BackupManifest(stamp: stamp, added: added, refreshed: refreshed)
