@@ -28,7 +28,7 @@ public struct RenamePlan: Equatable, Sendable {
     public var holdingApps: [String]
 }
 
-public func planRename(_ request: RenameRequest, in world: RenameWorld) throws -> RenamePlan {
+public func planRename(_ request: RenameRequest, in world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
     let old = request.old
     let new = request.new
     try checkFolders(request, world: world)
@@ -116,9 +116,39 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld) throws -
 
     return RenamePlan(
         request: request, mapping: mapping, moves: moves, files: files, histories: histories, transcripts: transcripts,
-        conversations: transcripts.count, memoryNotes: notes, worktrees: [],
+        conversations: transcripts.count, memoryNotes: notes,
+        worktrees: worktreePaths(of: URL(fileURLWithPath: project, isDirectory: true), git: git),
         rulesLeft: permissionRules(naming: old, mapping: mapping, project: project, world: world), holdingApps: holding
     )
+}
+
+// MARK: - What has to be closed
+
+public enum RenameBlocker: Equatable, Sendable {
+    case app(accountId: String)
+    case session(folder: String, inTerminal: Bool)
+}
+
+/// What is running that would write the old path back: the apps whose data holds it, and every Claude Code session
+/// in the project, in the folder it became, or in any worktree of its repository.
+public func renameBlockers(
+    _ plan: RenamePlan, world: RenameWorld, lister: any ProcessLister, processes: any ProcessInspector
+) -> [RenameBlocker] {
+    let running = RunningCopies(lister: lister)
+    var out: [RenameBlocker] = world.accounts
+        .filter { plan.holdingApps.contains($0.id) && running.isRunning($0) }
+        .map { .app(accountId: $0.id) }
+    var folders = [plan.request.old] + plan.worktrees
+    if plan.request.kind == .reconnect { folders.append(plan.request.new) }
+    for session in findRunningSessions(accounts: world.accounts, home: world.home, processes: processes) {
+        let cwd = session.record.cwd
+        guard folders.contains(where: { isFolder(cwd, orInside: $0) || isFolder(realPath(cwd), orInside: realPath($0)) }) else { continue }
+        var inTerminal = false
+        if case .terminal = session.host { inTerminal = true }
+        let blocker = RenameBlocker.session(folder: cwd, inTerminal: inTerminal)
+        if !out.contains(blocker) { out.append(blocker) }
+    }
+    return out
 }
 
 // MARK: - Checks
