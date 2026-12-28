@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 - Current limit numbers. Press Refresh in the menu bar and Claudock asks each account's own Claude Code how full its 5
   hour and weekly limits are and when they start over. It also asks when you open the panel or the Limits page, and
   every 15 minutes while the menu bar icon is shown or limit alerts are on. No model is called and no session is saved.
