@@ -25,6 +25,10 @@ export const faq = [
   },
   {
     q: 'Where do the limit numbers come from?',
-    a: "They are the percentages each account's own Claude app reads and saves on your Mac, so they are as new as the last time that app was open. Reset times are estimates, unless Claude said the exact time.",
+    a: "From your own Claude Code. Claudock asks it for /usage for each account whose Terminal command you have signed in to, which gives the percentages and when they reset. For an account it cannot ask, it shows what that account's Claude app last saved on your Mac, with reset times estimated.",
+  },
+  {
+    q: 'Can I rename a project folder without losing its history?',
+    a: "Yes. On a project's page choose Rename folder, and Claudock renames it and brings its conversations, memory and settings along. Close the apps and sessions using it first. Words already written inside old conversations keep the old path.",
   },
 ];

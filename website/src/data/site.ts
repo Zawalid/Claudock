@@ -70,6 +70,6 @@ export const site = {
   description:
     'A free Mac app for running several Claude accounts side by side: see the limits of each, search your conversations and carry on where there is room.',
   /** The day the pages last changed in a way worth telling a search engine about. */
-  updated: '2026-12-24',
+  updated: '2026-12-28',
   minimumMacOS: '26',
 };

@@ -14,6 +14,8 @@ export const GET: APIRoute = () => {
     '',
     `- Version: ${version}, for macOS ${site.minimumMacOS} or later, with the Claude desktop app in Applications.`,
     '- Price: free, MIT licence.',
+    '- Session panel: press ⌥⌘K in any app to see every running Claude Code session, reply to it, answer its question or start a new one.',
+    '- Projects: rename a project folder and keep its conversations, memory and settings.',
     `- ${disclaimer}`,
     '- Privacy: it signs in to nothing and sends none of your files or conversations anywhere. It has your own Claude Code ask Anthropic for your usage. This site uses no cookies and no analytics.',
     `- Source and downloads: ${links.repo}. Latest release: ${links.releases}.`,

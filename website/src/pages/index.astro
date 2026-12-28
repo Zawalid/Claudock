@@ -10,6 +10,11 @@ import icon from '../assets/icon.png';
 import limits from '../assets/shots/limits.png';
 import sessions from '../assets/shots/sessions.png';
 import sessionPanel from '../assets/shots/session-panel.png';
+import panelAnswer from '../assets/shots/panel-answer.png';
+import panelReply from '../assets/shots/panel-reply.png';
+import panelNew from '../assets/shots/panel-new.png';
+import panelActions from '../assets/shots/panel-actions.png';
+import renameSheet from '../assets/shots/rename.png';
 import accounts from '../assets/shots/accounts.png';
 import addAccount from '../assets/shots/add-account.png';
 import signIn from '../assets/shots/sign-in.png';
@@ -25,6 +30,35 @@ const faqLd = {
   '@type': 'FAQPage',
   mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
 };
+
+// The session panel, one picture per thing it does. "show" says which part of it a phone sees.
+const keys = [
+  {
+    id: 'wait', press: ['⌥', '⌘', 'K'], title: 'See who is waiting', shot: sessionPanel, show: 'from-left',
+    text: 'Every running session across your accounts, the ones that need you first. Type to search older ones.',
+    alt: 'The session panel: one session asks a question, the others are listed under their projects with how far along they are, and the chosen one shows what was asked, its plan and how full its context is.',
+  },
+  {
+    id: 'answer', press: ['⇥', '2'], title: 'Answer its question', shot: panelAnswer, show: 'from-right',
+    text: 'Tab, then the number of the choice. Claudock presses that choice on the card Claude is showing.',
+    alt: 'The session panel on a session that asks whether tax comes before or after the coupon, with the two choices numbered.',
+  },
+  {
+    id: 'reply', press: ['⇥'], title: 'Reply without switching', shot: panelReply, show: 'from-right low',
+    text: 'Write, press Return and stay in the app you were in. A finished session lists the files it edited.',
+    alt: 'The session panel with a reply being written to a finished session, under the two files it edited.',
+  },
+  {
+    id: 'start', press: ['⌘', 'N'], title: 'Start a session', shot: panelNew, show: 'from-right',
+    text: 'Say what Claude should do, where, and in which account. The Claude app opens with it written in.',
+    alt: 'The session panel starting a new session: a list of project folders, the account, and the task typed in.',
+  },
+  {
+    id: 'more', press: ['⌘', 'K'], title: 'Everything else', shot: panelActions, show: 'from-right low',
+    text: 'Open it in Terminal, read the transcript, continue it in another account, pin it or copy the command.',
+    alt: 'The actions menu of the session panel, open on a finished session.',
+  },
+];
 
 const tabs = [
   { id: 'name', title: 'Name it', text: 'Pick a name and a colour. It gets its own app in Applications and its own command in Terminal, and you see both before they are made.' },
@@ -50,8 +84,43 @@ const tabs = [
     </div>
   </section>
 
-  <div class="wrap">
-    <Stage tone="plum" class="desktop">
+  <section class="wrap top" id="panel">
+    <div class="head">
+      <h2>One shortcut for every session.</h2>
+      <p>Press ⌥⌘K over any app to see what Claude Code is doing in all your accounts, and answer it without leaving what you were doing.</p>
+    </div>
+    <div class="keyed" data-tabs>
+      <Stage tone="plum" class="shown">
+        {keys.map((key, i) => (
+          <div role="tabpanel" id={`panel-${key.id}`} aria-labelledby={`tab-${key.id}`}>
+            <div class:list={['jump', key.show]}>
+              <Image src={key.shot} alt={key.alt} widths={[640, 1080, 1720]} sizes="(max-width: 720px) 180vw, 864px" loading={i === 0 ? 'eager' : 'lazy'} />
+            </div>
+          </div>
+        ))}
+      </Stage>
+      <div class="keys" role="tablist" aria-label="What the session panel does">
+        {keys.map((key, i) => (
+          <button type="button" role="tab" id={`tab-${key.id}`} aria-controls={`panel-${key.id}`} aria-selected={i === 0}>
+            <span class="press">{key.press.map((k) => <kbd>{k}</kbd>)}</span>
+            <strong>{key.title}</strong>
+            <span class="say">{key.text}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+    <p class="fine">
+      Replies and answers go to sessions open in the Claude app and need the Accessibility permission. Permissions are
+      still allowed or denied in Claude. The shortcut is yours to change.
+    </p>
+  </section>
+
+  <section class="feature wrap" id="menubar">
+    <div class="head">
+      <h2>Both accounts in your menu bar.</h2>
+      <p>Their limits, which one has room and your last conversations, one click away. Refresh asks your own Claude Code for the numbers as they are now.</p>
+    </div>
+    <Stage tone="clay" class="desktop">
       <div class="menubar" aria-hidden="true">
         <b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span>
         <span class="status">
@@ -64,12 +133,12 @@ const tabs = [
         </span>
         <span>Fri 08:00</span>
       </div>
-      <Win class="behind" shot={accounts} alt="All accounts: Work and Personal side by side, with their conversations and limits." eager />
+      <Win class="behind" shot={accounts} alt="All accounts: Work and Personal side by side, with their conversations and limits." />
       <div class="panel">
-        <Image src={panelAll} alt="The Claudock menu bar panel: both accounts with their 5 hour and weekly limits, and the last conversations." widths={[360, 680]} sizes="(max-width: 720px) 80vw, 300px" loading="eager" />
+        <Image src={panelAll} alt="The Claudock menu bar panel: both accounts with their 5 hour and weekly limits, and the last conversations." widths={[360, 680]} sizes="(max-width: 720px) 80vw, 300px" />
       </div>
     </Stage>
-  </div>
+  </section>
 
   <section class="feature wrap" id="limits">
     <div class="head">
@@ -86,23 +155,6 @@ const tabs = [
     </ul>
   </section>
 
-  <section class="feature wrap" id="running">
-    <div class="head">
-      <h2>Know which session is waiting.</h2>
-      <p>Press ⌥⌘K in any app to see every Claude Code session that is running, in every account. The ones that need you come first.</p>
-    </div>
-    <Stage tone="plum">
-      <div class="jump">
-        <Image src={sessionPanel} alt="The session panel: one session asks a question, the others are listed under their projects with how far along they are, and the chosen one shows what was asked, its plan and how full its context is." widths={[640, 1080, 1720]} sizes="(max-width: 720px) 180vw, 864px" />
-      </div>
-    </Stage>
-    <ul class="notes">
-      <li><h3>By project or by status</h3><p>Each project keeps its sessions together, or press ⌘G to list them by what they need from you. It remembers.</p></li>
-      <li><h3>Where each one is</h3><p>A step count for its plan, what you last asked, what Claude said since and how full its context is.</p></li>
-      <li><h3>Jump straight there</h3><p>Return opens it in the Claude app or shows its terminal. Type to search older conversations too.</p></li>
-    </ul>
-  </section>
-
   <section class="feature wrap">
     <div class="head">
       <h2>Find the conversation you meant.</h2>
@@ -115,6 +167,23 @@ const tabs = [
       <li><h3>The sentence, not just the title</h3><p>Matching lines are shown with your words marked, and the conversation opens at that spot.</p></li>
       <li><h3>Carry on where you like</h3><p>Resume in the Claude app or in Terminal, in the account that still has room.</p></li>
       <li><h3>Kept as long as you want</h3><p>Claude Code deletes Terminal conversations after 30 days unless told otherwise. Claudock lets you say otherwise.</p></li>
+    </ul>
+  </section>
+
+  <section class="feature wrap" id="rename">
+    <div class="head">
+      <h2>Rename a project. Keep what Claude knows.</h2>
+      <p>Claude files conversations, memory and settings under the folder's path, so a renamed folder leaves them behind. Claudock brings them along.</p>
+    </div>
+    <Stage tone="plum" class="short">
+      <div class="dialog">
+        <Image src={renameSheet} alt="The Rename folder dialog: recipe-box becomes pantry, and 14 conversations, 3 memory notes and the settings of 2 accounts come along." widths={[640, 1120]} sizes="(max-width: 720px) 90vw, 700px" />
+      </div>
+    </Stage>
+    <ul class="notes">
+      <li><h3>What comes along</h3><p>Conversations, memory notes, settings and the folder's place in each account's Claude app. You see the list first.</p></li>
+      <li><h3>Nothing moves while it is open</h3><p>Claudock names the apps and sessions still using the folder, and waits until they are closed.</p></li>
+      <li><h3>Undo, or catch up</h3><p>Undo it from Activity. Already renamed a folder yourself? Choose Find the folder on one of its conversations.</p></li>
     </ul>
   </section>
 
@@ -252,7 +321,7 @@ const tabs = [
 <style>
   /* The headline takes the whole width, so neither side of the row under it can leave a hole above the other. */
   .hero {
-    padding: 128px 0 40px;
+    padding: 128px 0 16px;
   }
   .hero h1 {
     font-size: clamp(33px, 5.6vw, 78px);
@@ -353,6 +422,92 @@ const tabs = [
     width: 86%;
   }
 
+  /* The panel comes right under the headline. */
+  .top {
+    padding-top: 48px;
+  }
+  .keyed {
+    display: grid;
+    gap: 20px;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .keys [role='tab'] {
+    align-content: start;
+    gap: 8px;
+    padding: 14px 0 0;
+    border: 0;
+    border-top: 2px solid var(--line);
+    border-radius: 0;
+  }
+  .keys [role='tab']:hover {
+    background: transparent;
+    border-top-color: var(--ink-2);
+  }
+  .keys [role='tab'] strong {
+    font-size: 17px;
+  }
+  .keys [role='tab'][aria-selected='true'] {
+    border-top-color: var(--ink);
+    color: var(--ink);
+  }
+  .press {
+    display: flex;
+    gap: 4px;
+  }
+  kbd {
+    min-width: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-bottom-width: 3px;
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--ink);
+    font: 600 14px/26px -apple-system, BlinkMacSystemFont, var(--font);
+    text-align: center;
+  }
+  [aria-selected='true'] kbd {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: #fff;
+  }
+  .fine {
+    margin-top: 20px;
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+  .dialog {
+    position: absolute;
+    left: 19%;
+    top: 50%;
+    width: 62%;
+    transform: translateY(-50%);
+    overflow: hidden;
+    border-radius: 1.6cqw;
+    box-shadow: 0 3cqw 5cqw -1cqw rgba(0, 0, 0, 0.55);
+  }
+  .dialog :global(img) {
+    width: 100%;
+    height: auto;
+  }
+  :global(.stage.short) {
+    aspect-ratio: 1200 / 560;
+  }
+  /* Without the script the five pictures simply follow one another, above what each one is. */
+  .keyed:not(.ready) :global(.shown) {
+    aspect-ratio: auto;
+    display: grid;
+    gap: 24px;
+    padding: 24px;
+  }
+  .keyed:not(.ready) [role='tabpanel'] {
+    position: relative;
+    aspect-ratio: 1200 / 720;
+  }
+
   /* The panel floats whole; its corners are the app's own, 26 points of its 860. */
   .jump {
     position: absolute;
@@ -400,7 +555,7 @@ const tabs = [
   [role='tab']:hover {
     background: #ebebef;
   }
-  .ready [role='tab'][aria-selected='true'] {
+  .switcher.ready [role='tab'][aria-selected='true'] {
     background: var(--surface);
     border-color: var(--line);
     box-shadow: 0 12px 28px -20px rgba(20, 16, 40, 0.5);
@@ -706,12 +861,50 @@ const tabs = [
       top: 8%;
       width: 250%;
     }
-    /* The list alone: the right side would be too small to read. */
+    /* One side of the panel at a time: the whole of it would be too small to read. */
     .jump {
       left: 5%;
       top: 6%;
       width: 180%;
       border-radius: 14px;
+    }
+    .jump.from-right {
+      left: auto;
+      right: 5%;
+    }
+    .jump.low {
+      top: auto;
+      bottom: 6%;
+    }
+    .top {
+      padding-top: 32px;
+    }
+    .keyed.ready :global(.stage) {
+      aspect-ratio: 1 / 1;
+    }
+    /* On a phone the keys are a list above the picture, and only the chosen one is explained. */
+    .keys {
+      order: -1;
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .keys [role='tab'] {
+      grid-template-columns: 96px 1fr;
+      align-items: center;
+      gap: 4px 12px;
+      padding: 10px 0;
+      border-top-width: 1px;
+    }
+    .keyed.ready .keys [aria-selected='false'] .say {
+      display: none;
+    }
+    .keys .say {
+      grid-column: 2;
+    }
+    .dialog {
+      left: 3%;
+      width: 94%;
+      border-radius: 10px;
     }
     .switcher :global(.sheet) {
       left: 4%;

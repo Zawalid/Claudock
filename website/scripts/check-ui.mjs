@@ -17,7 +17,15 @@ for (const width of [1440, 390]) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(base, { waitUntil: 'networkidle' });
-  const shown = () => page.evaluate(() => [...document.querySelectorAll('[role="tabpanel"]')].filter((p) => !p.hidden).map((p) => p.id).join());
+  const shownIn = (where) =>
+    page.evaluate((s) => [...document.querySelectorAll(`${s} [role="tabpanel"]`)].filter((p) => !p.hidden).map((p) => p.id).join(), where);
+  const shown = () => shownIn('.switcher');
+
+  check((await shownIn('.keyed')) === 'panel-wait', `${width}: the first picture of the session panel is not the only one shown`);
+  await page.click('#tab-answer');
+  check((await shownIn('.keyed')) === 'panel-answer', `${width}: clicking a key did not show its picture`);
+  await page.keyboard.press('ArrowRight');
+  check((await shownIn('.keyed')) === 'panel-reply', `${width}: ArrowRight did not move to the next key`);
 
   check((await shown()) === 'panel-name', `${width}: the first step is not the only one shown (${await shown()})`);
   await page.click('#tab-signin');
@@ -56,7 +64,7 @@ for (const width of [1440, 390]) {
 const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
 const page = await plain.newPage();
 await page.goto(base, { waitUntil: 'networkidle' });
-for (const id of ['panel-name', 'panel-signin', 'panel-each']) check(await page.locator(`#${id}`).isVisible(), `without JavaScript ${id} is not shown`);
+for (const id of ['panel-wait', 'panel-answer', 'panel-reply', 'panel-start', 'panel-more', 'panel-name', 'panel-signin', 'panel-each']) check(await page.locator(`#${id}`).isVisible(), `without JavaScript ${id} is not shown`);
 check((await page.locator('[data-copy]').first().isVisible()) === false, 'without JavaScript a copy button that cannot work is shown');
 await plain.close();
 await browser.close();
