@@ -58,7 +58,7 @@ public func parseUsageReport(_ text: String, now: Date) -> PlanReading? {
     return reading.fiveHour == nil && reading.week == nil ? nil : reading
 }
 
-/// "resets Dec 28 at 3:20pm (Africa/Casablanca)", or with no day for the next time the clock says so.
+/// "resets Dec 28 at 3:20pm (UTC)", or with no day for the next time the clock says so.
 private func resetTime(in text: Substring, now: Date) -> Date? {
     let pattern = #/resets (?:(?<month>[A-Z][a-z]{2}) (?<day>\d{1,2})(?:,| at) )?(?<hour>\d{1,2})(?::(?<minute>\d{2}))?(?<half>am|pm)(?: \((?<zone>[^)]+)\))?/#
     guard let found = text.firstMatch(of: pattern), let hour = Int(found.hour) else { return nil }

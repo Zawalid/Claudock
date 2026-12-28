@@ -3,13 +3,13 @@ import Base from '../layouts/Base.astro';
 import { links } from '../data/site';
 ---
 <Base
-  title="Claudock privacy: nothing leaves your Mac"
+  title="Claudock privacy: your files stay on your Mac"
   description="What the Claudock app reads and changes on your Mac, when it uses the network, and what this website collects."
   path="/privacy/"
 >
   <article class="page">
     <h1>Privacy</h1>
-    <p class="lead">Claudock signs in to nothing and sends nothing anywhere.</p>
+    <p class="lead">Claudock signs in to nothing and sends none of your files or conversations anywhere.</p>
 
     <h2>What the app reads</h2>
     <p>
@@ -28,15 +28,23 @@ import { links } from '../data/site';
       <li>A small launcher app per extra account in <code>~/Applications</code>.</li>
       <li>The block of account commands in <code>~/.zshrc</code>, only when you ask.</li>
       <li>Claude Code's <code>settings.json</code>, only when you switch a skill or plugin, add a plugin from GitHub or change how long conversations are kept.</li>
+      <li>A project's folder and the places Claude wrote down its path, only when you rename it from Claudock.</li>
       <li>Its own folder, <code>~/Library/Application Support/ClaudeAccounts</code>.</li>
     </ul>
     <p>It will not write into an account that is open, backs up what it replaces and moves what it removes to the Trash.</p>
 
     <h2>The network</h2>
     <p>
-      Claudock goes on the network only when you ask: to look for a newer version on GitHub, when you press Check now or
-      turn on the daily check, and to download a public repository when you use Add from GitHub. Opening a conversation or checking an MCP server in Terminal runs Claude's own tools, which talk to
-      Anthropic as they always do.
+      To keep the limit numbers current, Claudock runs your own Claude Code with <code>/usage</code> for each account
+      whose Terminal command you have signed in to: when you press Refresh, when you open the menu bar panel or the
+      Limits page, and every 15 minutes while the menu bar icon is shown or limit alerts are on. Claude Code asks
+      Anthropic with its own sign-in, which Claudock does not read. No model is called and no session is saved.
+    </p>
+    <p>
+      Otherwise Claudock goes on the network only when you ask: to look for a newer version on GitHub, when you press
+      Check now or turn on the daily check, and to download a public repository when you use Add from GitHub. Opening a
+      conversation or checking an MCP server in Terminal runs Claude's own tools, which talk to Anthropic as they always
+      do.
     </p>
 
     <h2>This website</h2>

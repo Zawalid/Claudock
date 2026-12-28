@@ -2,14 +2,20 @@
 
 ## [Unreleased]
 
+- Current limit numbers. Press Refresh in the menu bar and Claudock asks each account's own Claude Code how full its 5
+  hour and weekly limits are and when they start over. It also asks when you open the panel or the Limits page, and
+  every 15 minutes while the menu bar icon is shown or limit alerts are on. No model is called and no session is saved.
+  An account has to be signed in to its Terminal command once; without that, Claudock reads what the Claude app saved,
+  as before.
+- A Bring in button that was off did not say why. The reason is now under it.
 - Rename a project folder without losing what Claude keeps for it: on a project's page, choose Rename folder. Its
   conversations, memory, settings and place in Claude's apps follow the new name. You see what comes along and what
   has to be closed first, and you can undo it from Activity. For a folder you already renamed or moved yourself,
   choose Find the folder on one of its conversations.
 - The menu could show a 5-hour number from a window that had already ended as if it were current. When an account's
   Claude is open but has stopped saving its numbers, Claudock now says what it last read and claims no room for it.
-- Claude's app can stop saving its numbers until you right-click its menu bar icon. Claudock now tells you to do that,
-  in place of asking you to open an app that is already open.
+- Claude's app can stop saving its numbers until you right-click its menu bar icon. For an account Claudock cannot
+  ask, it now tells you to do that, in place of asking you to open an app that is already open.
 - Claude saves its numbers every fifteen minutes, often some seconds late, and Claudock then missed when a window had
   begun. It no longer does.
 - A window seen to begin days earlier could make Claudock drop a fresh 5-hour number.
