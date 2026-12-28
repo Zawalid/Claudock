@@ -63,6 +63,7 @@ private struct Comparison: View {
                                 .buttonStyle(.lineSmall)
                                 .disabled(bringInReason(summary) != nil)
                                 .reason(bringInReason(summary))
+                            if let why = bringInReason(summary) { sub(why) }
                         }
                     }
                 } else if summary.isSignedIn && !summary.needsAttention {
@@ -178,7 +179,7 @@ private struct Comparison: View {
     // MARK: Pieces
 
     private func bringInReason(_ summary: AccountSummary) -> String? {
-        model.writeGate.busyReason ?? (summary.isOpen ? "Quit \(summary.label) first." : summary.needsAttention ? "\(summary.label) needs attention first." : nil)
+        model.writeGate.busyReason ?? summary.bringInReason
     }
 
     @ViewBuilder private func matchButton(_ match: AccountMatch, _ summary: AccountSummary) -> some View {

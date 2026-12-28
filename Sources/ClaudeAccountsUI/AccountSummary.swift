@@ -26,6 +26,10 @@ public struct AccountSummary: Equatable, Sendable {
     public var lastChange: Date?
 
     public var needsAttention: Bool { !problems.isEmpty }
+    /// Why nothing can be brought in just now, or nil. Said next to the button, not only on hover.
+    public var bringInReason: String? {
+        isOpen ? "Quit \(label) first." : needsAttention ? "\(label) needs attention first." : nil
+    }
     public var waitingCount: Int { waiting.count }
     public var waitingNew: Int { waiting.filter { !$0.isContinued }.count }
     public var waitingContinued: Int { waiting.filter(\.isContinued).count }

@@ -32,6 +32,11 @@ struct AccountSessionsTab: View {
                 }
             }
             .padding(.top, 22)
+            if waitingCount > 0, !model.legacyImportPending, let bringReason {
+                Text(bringReason).font(.system(size: 12.5)).foregroundStyle(Tone.soft)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, 8)
+            }
             if showsWaiting { waitingRows(waiting) }
             if list.isEmpty {
                 if !showsWaiting { empty }
@@ -54,12 +59,13 @@ struct AccountSessionsTab: View {
 
     private func matches(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
 
+    private var bringReason: String? { model.writeGate.busyReason ?? summary.bringInReason }
+
     private var bringButton: some View {
-        let reason = model.writeGate.busyReason ?? (summary.isOpen ? "Quit \(summary.label) first." : nil)
-        return Button("Bring \(summary.waitingCount) in") { model.presentRealBringIn(into: account.id) }
+        Button("Bring \(summary.waitingCount) in") { model.presentRealBringIn(into: account.id) }
             .buttonStyle(.key)
-            .disabled(reason != nil || summary.needsAttention)
-            .reason(reason)
+            .disabled(bringReason != nil)
+            .reason(bringReason)
     }
 
     private var empty: some View {

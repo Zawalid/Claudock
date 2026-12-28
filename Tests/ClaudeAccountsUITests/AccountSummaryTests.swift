@@ -35,6 +35,12 @@ import Testing
         #expect(summary(signedIn: false).lineText == "Open it once and sign in")
     }
 
+    @Test func whyNothingCanBeBroughtInIsSaid() {
+        #expect(summary(open: true, waiting: 3).bringInReason == "Quit Work first.")
+        #expect(summary(problems: ["x"], waiting: 3).bringInReason == "Work needs attention first.")
+        #expect(summary(waiting: 3).bringInReason == nil)
+    }
+
     @Test func waitingSplitsNewFromContinued() {
         let s = summary(waiting: 12)
         #expect(s.waitingNew == 9)
