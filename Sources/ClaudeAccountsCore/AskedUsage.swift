@@ -6,6 +6,21 @@ import Foundation
 /// The usage command, leaving no session behind, and without the account's own hooks, plugins or MCP servers.
 public let usageArguments = ["-p", "/usage", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""]
 
+/// Where Claude Code is run from when asked for usage. It writes a session record like any run does, and the record
+/// names this folder, which is how it is told apart from a session somebody started.
+public let usageFolderName = "claude-accounts-usage"
+
+public func usageFolder() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent(usageFolderName, isDirectory: true)
+}
+
+/// Runs the usage command and waits for what it prints.
+public func askClaudeForUsage(_ program: String, environment: [String: String], timeout: TimeInterval = 45) -> ClaudeOutput {
+    let folder = usageFolder()
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return claudeOutput(program, usageArguments, environment: environment, directory: folder, timeout: timeout)
+}
+
 /// The only variables of the app's own that Claude Code is given. Anything else stays behind: a sign-in or an address
 /// left over from the shell that opened the app would answer in place of the account's own.
 private let passedOn: Set<String> = [

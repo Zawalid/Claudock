@@ -40,6 +40,9 @@ public func readLiveRecords(in configDir: URL) -> [LiveRecord] {
               let pid = (object["pid"] as? Int).flatMap(Int32.init(exactly:)), pid > 1,
               let sessionId = object["sessionId"] as? String, !sessionId.isEmpty, !sessionId.contains("/")
         else { return nil }
+        // Claudock asking for usage is not a session.
+        if object["entrypoint"] as? String == "sdk-cli",
+           (object["cwd"] as? String).map({ ($0 as NSString).lastPathComponent }) == usageFolderName { return nil }
         func date(_ key: String) -> Date? {
             (object[key] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         }

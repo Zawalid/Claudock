@@ -128,6 +128,29 @@ Last 24h · 10 requests · 1 sessions
         #expect(environment["USER"] == NSUserName())
     }
 
+    @Test func askingIsNotASessionSomebodyStarted() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("asked-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("sessions"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ours = usageFolder().path
+        // Claude Code writes a record for the usage command too. A person working in a folder of the same name shows.
+        for (pid, cwd, entrypoint) in [(101, ours, "sdk-cli"), (102, "/Users/x/shop", "sdk-cli"), (103, ours, "cli")] {
+            let record: [String: Any] = ["pid": pid, "sessionId": "s\(pid)", "cwd": cwd, "entrypoint": entrypoint]
+            try JSONSerialization.data(withJSONObject: record).write(to: folder.appendingPathComponent("sessions/\(pid).json"))
+        }
+        #expect(readLiveRecords(in: folder).map(\.pid) == [102, 103])
+    }
+
+    @Test func itIsRunFromAFolderOfItsOwn() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("asked-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("claude")
+        try Data("#!/bin/sh\nbasename \"$PWD\"\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        #expect(askClaudeForUsage(script.path, environment: [:]).text == "claude-accounts-usage\n")
+    }
+
     @Test func everythingTheProgramPrintsComesBack() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("asked-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

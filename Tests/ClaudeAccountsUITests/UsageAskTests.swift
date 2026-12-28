@@ -19,14 +19,21 @@ private final class FakeClaude: @unchecked Sendable {
     func say(_ output: ClaudeOutput) { lock.withLock { answer = output } }
 
     var asker: UsageAsker {
-        UsageAsker(findClaude: { _ in "/fake/claude" }, run: { _, arguments, environment in
-            #expect(arguments == usageArguments)
-            return self.lock.withLock {
+        UsageAsker(findClaude: { _ in "/fake/claude" }, run: { _, environment in
+            self.lock.withLock {
                 self.runs.append(environment)
                 return self.answer
             }
         })
     }
+}
+
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date()
+
+    var now: Date { lock.withLock { time } }
+    func pass(minutes: Double) { lock.withLock { time += minutes * 60 } }
 }
 
 @MainActor
@@ -141,10 +148,31 @@ private func model(_ box: UIBox, _ asker: UsageAsker) async -> AppModel {
         let claude = FakeClaude()
         let model = await model(box, claude.asker)
 
-        await model.refreshForMenuBar(panelOpened: false)
-        #expect(claude.environments.isEmpty)
         await model.refreshForMenuBar(panelOpened: true)
         #expect(claude.environments.count == 1)
+    }
+
+    @Test func leftAloneItAsksEveryQuarterOfAnHour() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let clock = TestClock()
+        var dependencies = box.dependencies()
+        dependencies.usage = claude.asker
+        dependencies.now = { clock.now }
+        let model = AppModel(dependencies: dependencies)
+
+        // The first pass after a launch asks; then nothing until fifteen minutes have gone by.
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 1)
+        clock.pass(minutes: 14)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 1)
+        clock.pass(minutes: 1)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 2)
     }
 
     @Test func withoutClaudeCodeThereIsNothingToPressAndNothingSaid() async throws {

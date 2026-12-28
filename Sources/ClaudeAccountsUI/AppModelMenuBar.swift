@@ -234,6 +234,9 @@ extension AppModel {
         }
     }
 
+    /// How old the last answer from Claude Code gets before the background pass asks again.
+    private static let askEvery: TimeInterval = 15 * 60
+
     /// Reads what the item shows: what is open, the limit numbers and, for an opened panel, the last conversations.
     /// An opened panel also runs the full pass when the last one is over a minute old. Reads only.
     func refreshForMenuBar(panelOpened: Bool) async {
@@ -246,8 +249,11 @@ extension AppModel {
         guard panelOpened else {
             // The conversations are read ahead too: the first read takes a while, and the panel should open with them.
             async let usage: Void = usageFiles.reload(maxAge: 30)
+            // The apps save too seldom to go by, so the icon and the alerts get numbers of their own.
+            async let limits: Void = usageFiles.ask(maxAge: Self.askEvery)
             if showsMenuBarItem { await sessionFiles.reload(maxAge: 300) }
             await usage
+            await limits
             return
         }
         // Side by side: the conversations must not wait for the transcripts to be counted.

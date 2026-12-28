@@ -156,7 +156,7 @@ final class UsageFilesModel {
         guard readAccountIdentity(for: account, home: home).email != nil else {
             return .problem("To refresh here, type \(command) in Terminal and sign in once.")
         }
-        let run = await asker.run(program, usageArguments, environment)
+        let run = await asker.run(program, environment)
         if run.status == 0, let reading = parseUsageReport(run.text, now: now()) { return .reading(reading) }
         let why = run.status == nil ? run.text : "Claude Code gave no numbers."
         return .problem("Refresh failed. \(why) Type \(command) in Terminal to check it.")

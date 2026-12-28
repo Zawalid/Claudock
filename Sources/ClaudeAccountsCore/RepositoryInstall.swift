@@ -112,7 +112,8 @@ public struct ClaudeOutput: Equatable, Sendable {
 
 /// Runs `claude` and waits for it, with nothing to read from and a limit on how long it may take.
 public func claudeOutput(
-    _ program: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval = 180
+    _ program: String, _ arguments: [String], environment: [String: String],
+    directory: URL = FileManager.default.temporaryDirectory, timeout: TimeInterval = 180
 ) -> ClaudeOutput {
     let fm = FileManager.default
     let out = fm.temporaryDirectory.appendingPathComponent("claude-answer-\(UUID().uuidString)")
@@ -125,7 +126,7 @@ public func claudeOutput(
     process.arguments = arguments
     process.environment = environment
     // Away from any project, so only the account's own settings apply.
-    process.currentDirectoryURL = fm.temporaryDirectory
+    process.currentDirectoryURL = directory
     process.standardInput = FileHandle.nullDevice
     // A file, not a pipe: nothing has to read while it runs.
     process.standardOutput = handle
