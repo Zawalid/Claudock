@@ -99,14 +99,25 @@ public struct ClaudeAnswer: Equatable, Sendable {
     }
 }
 
+/// What one run of `claude` printed. With no status it never ran or was stopped, and the text says why.
+public struct ClaudeOutput: Equatable, Sendable {
+    public var status: Int32?
+    public var text: String
+
+    public init(status: Int32? = nil, text: String) {
+        self.status = status
+        self.text = text
+    }
+}
+
 /// Runs `claude` and waits for it, with nothing to read from and a limit on how long it may take.
-public func runClaudeProgram(
+public func claudeOutput(
     _ program: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval = 180
-) -> ClaudeAnswer {
+) -> ClaudeOutput {
     let fm = FileManager.default
     let out = fm.temporaryDirectory.appendingPathComponent("claude-answer-\(UUID().uuidString)")
     guard fm.createFile(atPath: out.path, contents: nil), let handle = try? FileHandle(forWritingTo: out) else {
-        return ClaudeAnswer(ok: false, message: "Claude Code could not be run.")
+        return ClaudeOutput(text: "Claude Code could not be run.")
     }
     defer { try? handle.close(); try? fm.removeItem(at: out) }
     let process = Process()
@@ -121,13 +132,22 @@ public func runClaudeProgram(
     process.standardError = handle
     let done = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in done.signal() }
-    do { try process.run() } catch { return ClaudeAnswer(ok: false, message: "Claude Code could not be run: \(error.localizedDescription)") }
+    do { try process.run() } catch { return ClaudeOutput(text: "Claude Code could not be run: \(error.localizedDescription)") }
     if done.wait(timeout: .now() + timeout) == .timedOut {
         process.terminate()
-        return ClaudeAnswer(ok: false, message: "It took too long and was stopped.")
+        return ClaudeOutput(text: "It took too long and was stopped.")
     }
     let output = (try? Data(contentsOf: out)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-    return ClaudeAnswer(status: process.terminationStatus, output: output)
+    return ClaudeOutput(status: process.terminationStatus, text: output)
+}
+
+/// Runs `claude` and reads the answer of a command run with `--json`.
+public func runClaudeProgram(
+    _ program: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval = 180
+) -> ClaudeAnswer {
+    let run = claudeOutput(program, arguments, environment: environment, timeout: timeout)
+    guard let status = run.status else { return ClaudeAnswer(ok: false, message: run.text) }
+    return ClaudeAnswer(status: status, output: run.text)
 }
 
 public enum MarketplaceState: Equatable, Sendable {

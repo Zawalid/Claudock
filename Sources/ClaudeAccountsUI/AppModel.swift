@@ -190,6 +190,7 @@ public final class AppModel {
                     await toolUse.reload()
                 }
             }
+            if selection == .limits { Task { await usageFiles.ask(maxAge: 120) } }
             if selection == .usage || selection == .home || selection == .limits {
                 Task {
                     await usageFiles.reload(maxAge: 60)

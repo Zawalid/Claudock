@@ -55,6 +55,14 @@ extension AppModel {
         var busiest: Int { days.map(\.tokensK).max() ?? 0 }
     }
 
+    /// Beside the refresh button: when an account last answered.
+    var limitsRefreshWords: String {
+        if usageFiles.asking { return "Asking Claude Code" }
+        guard let at = usageFiles.answeredAt else { return "Limits" }
+        let age = max(0, Int(now().timeIntervalSince(at) / 60))
+        return age < 2 ? "Refreshed just now" : age < 60 ? "Refreshed \(age) min ago" : "Refreshed \(Words.until(age)) ago"
+    }
+
     var menuBarSpaces: [MenuBarSpace] {
         let now = now()
         return planCards.map { space(for: $0, reading: workspace.watch.plan[$0.id], now: now) }

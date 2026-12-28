@@ -1,0 +1,160 @@
+import Foundation
+import Testing
+import ClaudeAccountsCore
+@testable import ClaudeAccountsUI
+
+/// Stands in for Claude Code and remembers what it was run with. No test runs the real one.
+private final class FakeClaude: @unchecked Sendable {
+    private let lock = NSLock()
+    private var runs: [[String: String]] = []
+    private var answer = ClaudeOutput(status: 0, text: report)
+
+    /// No days in the resets, so they are always still to come.
+    static let report = """
+    Current session: 12% used · 2h 25m of 5h · resets 3:20pm (UTC)
+    Current week (all models): 64% used · day 6 of 7 · resets 9am (UTC)
+    """
+
+    var environments: [[String: String]] { lock.withLock { runs } }
+    func say(_ output: ClaudeOutput) { lock.withLock { answer = output } }
+
+    var asker: UsageAsker {
+        UsageAsker(findClaude: { _ in "/fake/claude" }, run: { _, arguments, environment in
+            #expect(arguments == usageArguments)
+            return self.lock.withLock {
+                self.runs.append(environment)
+                return self.answer
+            }
+        })
+    }
+}
+
+@MainActor
+private func signIn(_ folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(#"{"oauthAccount":{"emailAddress":"someone@example.com"}}"#.utf8).write(to: folder.appendingPathComponent(".claude.json"))
+}
+
+@MainActor
+private func model(_ box: UIBox, _ asker: UsageAsker) async -> AppModel {
+    var dependencies = box.dependencies()
+    dependencies.usage = asker
+    let model = AppModel(dependencies: dependencies)
+    await model.refresh()
+    return model
+}
+
+@MainActor
+@Suite struct UsageAskTests {
+    @Test func askingPutsFreshNumbersOnEveryCard() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        try signIn(folders.copy)
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+
+        await model.usageFiles.ask()
+
+        for card in model.planCards {
+            #expect(card.meters.map(\.percent) == [12, 64])
+            #expect(card.meters.allSatisfy { $0.endsAt != nil })
+            #expect(card.footnote == "Read just now" && !card.refreshFailed)
+        }
+        // The main account's Claude Code names no folder; the other one's does.
+        #expect(Set(claude.environments.map { $0["CLAUDE_CONFIG_DIR"] ?? "" }) == ["", folders.copy.path])
+        #expect(model.usageFiles.canAsk && model.limitsRefreshWords == "Refreshed just now")
+    }
+
+    @Test func anAccountNobodySignedInToIsNotRunAndSaysWhatToDo() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+
+        await model.usageFiles.ask()
+
+        #expect(claude.environments.count == 1)
+        let beta = try #require(model.planCards.last)
+        #expect(beta.refreshFailed)
+        #expect(beta.footnote == "To refresh here, type claude-beta in Terminal and sign in once.")
+    }
+
+    @Test func aRunThatFailsSaysWhyAndKeepsWhatWasThere() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+        await model.usageFiles.ask()
+
+        claude.say(ClaudeOutput(status: nil, text: "It took too long and was stopped."))
+        await model.usageFiles.ask()
+
+        let alpha = try #require(model.planCards.first)
+        #expect(alpha.meters.first?.percent == 12)
+        #expect(alpha.refreshFailed)
+        #expect(alpha.footnote == "Read just now. Refresh failed. It took too long and was stopped. Type claude in Terminal to check it.")
+    }
+
+    @Test func askingAgainSoonDoesNotRunItTwice() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+
+        await model.usageFiles.ask()
+        await model.usageFiles.ask(maxAge: 120)
+        #expect(claude.environments.count == 1)
+        await model.usageFiles.ask()
+        #expect(claude.environments.count == 2)
+    }
+
+    @Test func aLaterReadOfTheOldSavedFileDoesNotUndoWhatWasAsked() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let hourAgo = Int(Date().addingTimeInterval(-3600).timeIntervalSince1970 * 1000)
+        try Data(#"{"version":2,"samples":[{"t":\#(hourAgo),"org":"o","u":{"fh":99,"sd":60}}]}"#.utf8)
+            .write(to: box.alphaData.appendingPathComponent("plan-usage-history.json"))
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+
+        await model.usageFiles.ask()
+        await model.usageFiles.reload()
+
+        #expect(model.planCards.first?.meters.map(\.percent) == [12, 64])
+    }
+
+    @Test func openingThePanelAsks() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let model = await model(box, claude.asker)
+
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.isEmpty)
+        await model.refreshForMenuBar(panelOpened: true)
+        #expect(claude.environments.count == 1)
+    }
+
+    @Test func withoutClaudeCodeThereIsNothingToPressAndNothingSaid() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let model = await model(box, .none)
+
+        await model.usageFiles.ask()
+
+        #expect(!model.usageFiles.canAsk)
+        #expect(model.planCards.allSatisfy { !$0.refreshFailed })
+    }
+}

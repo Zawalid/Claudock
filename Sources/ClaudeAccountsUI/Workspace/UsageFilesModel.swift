@@ -11,6 +11,14 @@ import ClaudeAccountsCore
 final class UsageFilesModel {
     private(set) var loading = false
     private(set) var lastRead: Date?
+    /// Claude Code is being asked for the limits now.
+    private(set) var asking = false
+    /// Claude Code is installed, so there is something to ask.
+    private(set) var canAsk = false
+    /// The last time an account answered.
+    private(set) var answeredAt: Date?
+    /// Why asking gave nothing for an account, in words for its card.
+    private(set) var askProblems: [String: String] = [:]
 
     @ObservationIgnored private let dependencies: AppDependencies
     @ObservationIgnored private let store: WatchStore
@@ -18,6 +26,11 @@ final class UsageFilesModel {
     @ObservationIgnored var accounts: @MainActor () -> [AccountCopy] = { [] }
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var again = false
+    /// What the Claude apps had saved at the last read, and what Claude Code last said. The store gets the two joined.
+    @ObservationIgnored private var saved: [String: PlanReading] = [:]
+    @ObservationIgnored private var asked: [String: PlanReading] = [:]
+    @ObservationIgnored private var askTask: Task<Void, Never>?
+    @ObservationIgnored private var askedAt: Date?
 
     init(dependencies: AppDependencies, store: WatchStore) {
         self.dependencies = dependencies
@@ -55,14 +68,98 @@ final class UsageFilesModel {
         let now = dependencies.now()
         let since = Calendar.current.date(byAdding: .day, value: -(RealUsage.window - 1), to: Calendar.current.startOfDay(for: now)) ?? now
         // The limit numbers first: a first count of the transcripts can take a while, and they must not wait for it.
-        let plan = await Self.planReadings(accounts: accounts, home: home, now: now)
-        store.loadPlan(plan)
+        saved = await Self.planReadings(accounts: accounts, home: home, now: now)
+        store.loadPlan(readings())
         let scan = await Self.scan(accounts: accounts, home: home, since: since, cache: cache)
         let counted = await Self.count(scan, accounts: accounts.map(\.id), now: now)
+        // Joined again: an answer can have come in while the transcripts were counted.
+        let plan = readings()
         store.loadMeasured(counted.days, events: counted.events, lastAnswer: counted.lastAnswer, shared: scan.shared, plan: plan)
         let breakdowns = await Self.breakdowns(scan, plan: plan, accounts: accounts, home: home, now: now)
         if store.breakdowns != breakdowns { store.breakdowns = breakdowns }
         lastRead = now
+    }
+
+    /// Asks each account's Claude Code how full its limits are, unless it was asked less than `maxAge` seconds ago.
+    func ask(maxAge: TimeInterval = 0) async {
+        if let running = askTask { return await running.value }
+        if maxAge > 0, let last = askedAt, dependencies.now().timeIntervalSince(last) < maxAge { return }
+        let work = Task { [weak self] in
+            await self?.askOnce()
+            self?.askTask = nil
+        }
+        askTask = work
+        await work.value
+    }
+
+    private func askOnce() async {
+        let accounts = accounts()
+        let home = dependencies.context.home
+        guard let program = dependencies.usage.findClaude(home) else { canAsk = false; return }
+        canAsk = true
+        guard !accounts.isEmpty else { return }
+        asking = true
+        defer { asking = false }
+        let answers = await Self.answers(accounts, program: program, home: home, asker: dependencies.usage, now: dependencies.now)
+        var problems: [String: String] = [:]
+        for (id, answer) in answers {
+            switch answer {
+            case .reading(let reading):
+                asked[id] = reading
+                answeredAt = dependencies.now()
+            case .problem(let words):
+                problems[id] = words
+            }
+        }
+        askProblems = problems
+        askedAt = dependencies.now()
+        store.loadPlan(readings())
+    }
+
+    private func readings() -> [String: PlanReading] {
+        let now = dependencies.now()
+        var result: [String: PlanReading] = [:]
+        for id in Set(saved.keys).union(asked.keys) {
+            result[id] = PlanReading.latest(saved: saved[id], asked: asked[id], now: now)
+        }
+        return result
+    }
+
+    /// An answer of this account is on screen.
+    func hasAnswer(_ id: String) -> Bool { asked[id] != nil }
+
+    private enum Answer: Sendable {
+        case reading(PlanReading)
+        case problem(String)
+    }
+
+    /// All at once: each takes a few seconds.
+    @concurrent
+    private nonisolated static func answers(
+        _ accounts: [AccountCopy], program: String, home: URL, asker: UsageAsker, now: @escaping @Sendable () -> Date
+    ) async -> [String: Answer] {
+        await withTaskGroup(of: (String, Answer).self) { group in
+            for account in accounts {
+                group.addTask { (account.id, await answer(account, program: program, home: home, asker: asker, now: now)) }
+            }
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+    }
+
+    private nonisolated static func answer(
+        _ account: AccountCopy, program: String, home: URL, asker: UsageAsker, now: @Sendable () -> Date
+    ) async -> Answer {
+        guard let command = account.isDefault ? "claude" : aliasName(for: account),
+              let environment = usageEnvironment(program: program, account: account, home: home)
+        else { return .problem("\(account.label) has no Terminal command, so it cannot be refreshed here.") }
+        // Asking in a folder nobody signed in to would make that folder, for nothing.
+        guard readAccountIdentity(for: account, home: home).email != nil else {
+            return .problem("To refresh here, type \(command) in Terminal and sign in once.")
+        }
+        let run = await asker.run(program, usageArguments, environment)
+        if run.status == 0, let reading = parseUsageReport(run.text, now: now()) { return .reading(reading) }
+        let why = run.status == nil ? run.text : "Claude Code gave no numbers."
+        return .problem("Refresh failed. \(why) Type \(command) in Terminal to check it.")
     }
 
     /// Adding up a long history takes a moment: not on the main thread.

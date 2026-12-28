@@ -191,7 +191,8 @@ struct MenuBarLimitsCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if space.isEmpty {
-                Text("No reading yet. Claude records its limits while it is open, so open \(card.account.label) once.")
+                Text(card.refreshFailed ? card.footnote
+                     : "No reading yet. Claude records its limits while it is open, so open \(card.account.label) once.")
                     .font(.system(size: 12)).foregroundStyle(MenuBarInk.dim)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -212,9 +213,11 @@ struct MenuBarLimitsCard: View {
                                  countsLeft: look.countsLeft)
                 }
             }
-            if space.stale || card.waiting > 0 {
+            // How old the numbers are, or why asking for new ones gave none. An empty card has said so above.
+            let note = !space.isEmpty && (space.stale || card.refreshFailed) ? card.footnote : ""
+            if !note.isEmpty || card.waiting > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(space.stale ? card.footnote : "").fixedSize(horizontal: false, vertical: true)
+                    Text(note).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if card.waiting > 0 { Text("\(card.waiting) waiting") }
                 }

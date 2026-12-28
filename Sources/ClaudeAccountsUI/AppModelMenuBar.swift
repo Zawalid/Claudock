@@ -44,6 +44,8 @@ extension AppModel {
         var meters: [PlanMeter]
         /// How old the numbers are.
         var footnote: String
+        /// Asking for new numbers gave none, and the footnote says why.
+        var refreshFailed = false
         var waiting: Int
         /// "Open" or "Show".
         var action: String
@@ -140,21 +142,25 @@ extension AppModel {
             let unsure = meters.first?.last != nil && (known.max() ?? 0) < 100
             let room: Int? = out != nil ? 0 : unsure ? nil : known.max().map { max(0, 100 - $0) }
 
-            let footnote: String
+            let problem = usageFiles.askProblems[id]
+            var footnote: String
             if let reading {
                 let age = Self.minutes(from: reading.takenAt, to: now)
                 let when = age < 2 ? "just now" : age < 60 ? "\(age) min ago" : "\(Words.until(age)) ago"
                 // An open app that stopped saving starts again when its menu bar icon is right-clicked.
                 let next = running ? "To update, right-click \(account.label)'s Claude icon in the menu bar."
                     : "Open \(account.label) to update."
-                footnote = age < 30 ? "Read \(when)" : "Read \(when). \(next)"
+                // What can be asked for needs no other way to update.
+                let old = age >= 30 && !usageFiles.hasAnswer(id)
+                footnote = old ? "Read \(when). \(next)" : "Read \(when)"
+                if let problem { footnote = "Read \(when). \(problem)" }
             } else {
-                footnote = "No numbers yet. They appear once \(account.label)'s Claude has been open."
+                footnote = problem ?? "No numbers yet. They appear once \(account.label)'s Claude has been open."
             }
 
             return PlanCard(
                 account: account, plan: extra(id).plan, isOpen: summary.isOpen, alert: alert, meters: meters,
-                footnote: footnote, waiting: summary.waitingCount, action: running ? "Show" : "Open",
+                footnote: footnote, refreshFailed: problem != nil, waiting: summary.waitingCount, action: running ? "Show" : "Open",
                 disabledReason: key.disabledReason, room: room
             )
         }
@@ -247,8 +253,11 @@ extension AppModel {
         // Side by side: the conversations must not wait for the transcripts to be counted.
         async let usage: Void = usageFiles.reload(maxAge: 30)
         async let conversations: Void = sessionFiles.reload(maxAge: 30)
+        // Nor for Claude Code, which takes a few seconds to say where the limits stand.
+        async let limits: Void = usageFiles.ask(maxAge: 120)
         _ = await (usage, conversations)
         await loadAccountFacts()
+        await limits
     }
 
     /// What a launch with no window still has to do: read where the accounts stand and keep watching.

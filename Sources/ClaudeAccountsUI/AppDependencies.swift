@@ -57,6 +57,8 @@ public struct AppDependencies: Sendable {
     public var github: GitHubTools = .none
     /// The desktop app's message box, for replying from the session panel. Only the real app passes `.system`.
     public var claudeWindow: ClaudeWindow = .none
+    /// Asks each account's Claude Code how full its limits are. Only the real app passes `.system`.
+    public var usage: UsageAsker = .none
 
     public init(
         context: RunnerContext,
@@ -115,6 +117,7 @@ public struct AppDependencies: Sendable {
         )
         dependencies.github = .system
         dependencies.claudeWindow = .system
+        dependencies.usage = .system
         return dependencies
     }
 

@@ -270,6 +270,37 @@ private struct MenuBarTokens: View {
     }
 }
 
+// MARK: - Asking for the limits
+
+/// When the limits were last asked for, and the way to ask again. Only with Claude Code to ask.
+private struct MenuBarRefresh: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.usageFiles.canAsk {
+            let asking = model.usageFiles.asking
+            HStack(spacing: 8) {
+                Text(model.limitsRefreshWords).font(.system(size: 10.5)).foregroundStyle(MenuBarInk.dim)
+                Spacer(minLength: 8)
+                Button { Task { await model.usageFiles.ask() } } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                        Text("Refresh").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MenuBarInk.text.opacity(0.1)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(asking)
+                .opacity(asking ? 0.45 : 1)
+                .help("Asks each account's Claude Code where its limits stand")
+            }
+            .padding(.leading, 2)
+        }
+    }
+}
+
 // MARK: - Pages
 
 /// The colours of the project names a page shows: those of the week first, then those of the conversations.
@@ -293,6 +324,7 @@ struct MenuBarAccountPage: View {
         let colors = projectColors(model, stats)
         let look = model.workspace.settings.menuBar
         VStack(alignment: .leading, spacing: 10) {
+            MenuBarRefresh(model: model)
             MenuBarAccountHead(model: model, card: card, showWindow: showWindow)
             MenuBarLimitsCard(space: space, look: look)
             if look.breakdown, model.sessionFiles.loaded {
@@ -323,6 +355,7 @@ struct MenuBarOverviewPage: View {
         let best = model.planBest(spaces.map(\.card))
         let look = model.workspace.settings.menuBar
         VStack(alignment: .leading, spacing: 10) {
+            MenuBarRefresh(model: model)
             ForEach(spaces) { space in
                 MenuBarAccountHead(model: model, card: space.card, best: best?.accountId == space.id && spaces.count > 1, showWindow: showWindow)
                 MenuBarLimitsCard(space: space, look: look)
