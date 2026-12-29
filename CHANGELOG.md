@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 - Choose when a limit warning comes: at 75, 80, 90 or 95 percent, in Settings, Notifications. 90 stays the default.
 - While an account is close to that level and limit alerts are on, its numbers are read every 5 minutes instead of 15.
 - Notifications have their own section in Settings. They were under Appearance.
