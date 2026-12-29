@@ -4,7 +4,7 @@ import ClaudeAccountsCore
 @testable import ClaudeAccountsUI
 
 @MainActor
-@Suite struct LimitAlertsTests {
+@Suite(.serialized) struct LimitAlertsTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func card(
@@ -117,6 +117,51 @@ import ClaudeAccountsCore
         full.meters[0].note = "back in 2 h 10 min"
         _ = tracker.alerts(for: [card("alpha", five: 40, week: 30)], now: now)
         #expect(tracker.alerts(for: [full], now: now).map(\.body) == ["5 hours is used up, back in 2 h 10 min."])
+    }
+
+    @Test func theWarningComesAtTheChosenLevel() {
+        var tracker = LimitAlertTracker()
+        func look(_ five: Int) -> [LimitAlert] { tracker.alerts(for: [card("alpha", five: five, week: 10)], warnAt: 75, now: now) }
+        #expect(look(40).isEmpty)
+        let first = look(76)
+        #expect(first.map(\.title) == ["Alpha is getting full"])
+        #expect(first.map(\.body) == ["5 hours is at 76%."])
+        // Ten points under the level re-arms it, not less.
+        #expect(look(66).isEmpty)
+        #expect(look(80).isEmpty)
+        #expect(look(64).isEmpty)
+        #expect(look(75).count == 1)
+    }
+
+    @Test func aHigherLevelSaysNothingUntilItIsReached() {
+        var tracker = LimitAlertTracker()
+        func look(_ five: Int) -> [LimitAlert] { tracker.alerts(for: [card("alpha", five: five, week: 10)], warnAt: 95, now: now) }
+        #expect(look(40).isEmpty)
+        #expect(look(92).isEmpty)
+        #expect(look(96).map(\.title) == ["Alpha is nearly full"])
+    }
+
+    @Test func theChosenLevelIsKeptAndAResetPutsItBack() throws {
+        let before = UserDefaults.standard.object(forKey: LimitAlertLevel.key)
+        defer {
+            if let before { UserDefaults.standard.set(before, forKey: LimitAlertLevel.key) } else { UserDefaults.standard.removeObject(forKey: LimitAlertLevel.key) }
+        }
+        let box = try UIBox()
+        defer { box.cleanup() }
+        UserDefaults.standard.removeObject(forKey: LimitAlertLevel.key)
+        #expect(LimitAlertLevel.current == 90)
+        // A number that is not one of the choices counts as none.
+        UserDefaults.standard.set(33, forKey: LimitAlertLevel.key)
+        #expect(LimitAlertLevel.current == 90)
+        let model = AppModel(dependencies: box.dependencies())
+        model.workspace.settings.limitWarnAt = 80
+        #expect(LimitAlertLevel.current == 80)
+        model.workspace.settings.resetAll()
+        #expect(model.workspace.settings.limitWarnAt == 90 && LimitAlertLevel.current == 90)
+    }
+
+    @Test func notificationsHaveTheirOwnSettingsSection() {
+        #expect(SettingsPage.Section.allCases.map(\.title) == ["General", "Appearance", "Notifications", "Safety", "Terminal", "Keyboard", "Advanced"])
     }
 
     @Test func turningNotificationsOnAsksMacOSAndStaysOffWhenItSaysNo() async throws {

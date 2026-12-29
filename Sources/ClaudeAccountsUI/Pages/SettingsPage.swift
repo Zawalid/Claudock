@@ -7,7 +7,7 @@ struct SettingsPage: View {
     @State private var section: Section = .general
 
     enum Section: String, CaseIterable, Identifiable {
-        case general, appearance, safety, terminal, keyboard, advanced
+        case general, appearance, notifications, safety, terminal, keyboard, advanced
         var id: String { rawValue }
 
         var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
@@ -16,6 +16,7 @@ struct SettingsPage: View {
             switch self {
             case .general: return "gearshape"
             case .appearance: return "sun.max"
+            case .notifications: return "bell"
             case .safety: return "shield"
             case .terminal: return "terminal"
             case .keyboard: return "command"
@@ -27,6 +28,7 @@ struct SettingsPage: View {
             switch self {
             case .general: return "Start up, the account new projects use, and this version."
             case .appearance: return "How the app looks and what the sidebar shows."
+            case .notifications: return "What \(Brand.productName) tells you about, and when."
             case .safety: return "How careful this app is with your files."
             case .terminal: return "The commands for each account, and how your shell finds them."
             case .keyboard: return "Choose the keys that open the session panel. The other shortcuts are fixed."
@@ -63,6 +65,7 @@ struct SettingsPage: View {
         switch section {
         case .general: GeneralForm(model: model, settings: settings)
         case .appearance: AppearanceForm(model: model, settings: settings)
+        case .notifications: NotificationsForm(model: model, settings: settings)
         case .safety: SafetyForm(model: model, settings: settings)
         case .terminal: TerminalForm(model: model)
         case .keyboard: KeyboardForm(model: model)
@@ -311,26 +314,43 @@ private struct AppearanceForm: View {
                 }
             }
         }
-        Group("Notifications") {
+        Group("Sidebar") {
+            SettingRow("Show counts", "The amber number next to an account for conversations that are waiting to be brought in, and the counts on Plugins, MCP servers and Health.", divider: false) {
+                switchView("Show counts", $settings.showCounts)
+            }
+        }
+    }
+}
+
+private struct NotificationsForm: View {
+    let model: AppModel
+    @Bindable var settings: WindowSettings
+
+    var body: some View {
+        Group("Sessions") {
             SettingRow("Session alerts", "A notification when a session wants your permission or asks a question, and if you like, when one finishes. Clicking it opens the session panel on it.", divider: false) {
                 Seg(
                     items: [.init(id: SessionAlertChoice.off, title: "Off"), .init(id: .needs, title: "Needs you"), .init(id: .all, title: "And finished")],
                     selection: Binding(get: { settings.sessionAlerts }, set: { choice in Task { await model.setSessionAlerts(choice) } })
                 )
             }
-            SettingRow("Limit alerts", "A notification when an account is nearly full, when it runs out (with a button to continue in another account) and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.") {
+        }
+        Group("Limits") {
+            SettingRow("Limit alerts", "A notification when an account is nearly full, when it runs out (with a button to continue in another account) and when it has room again. They come while \(Brand.productName) is running, so closing the window then leaves it running.", divider: false) {
                 Toggle("Limit alerts", isOn: Binding(
                     get: { settings.limitAlerts },
                     set: { on in Task { await model.setLimitAlerts(on) } }
                 )).toggleStyle(AccentSwitchStyle()).labelsHidden()
             }
-            SettingRow("Test notification", "See that notifications from \(Brand.productName) reach you.") {
-                Button("Send a test") { Task { await model.sendTestNotification() } }.buttonStyle(.line)
+            if settings.limitAlerts {
+                SettingRow("Warn me at", "When a 5-hour or weekly limit reaches this. While a limit is close to it, the numbers are read every 5 minutes instead of 15.") {
+                    Seg(items: LimitAlertLevel.choices.map { .init(id: $0, title: "\($0)%") }, selection: $settings.limitWarnAt)
+                }
             }
         }
-        Group("Sidebar") {
-            SettingRow("Show counts", "The amber number next to an account for conversations that are waiting to be brought in, and the counts on Plugins, MCP servers and Health.", divider: false) {
-                switchView("Show counts", $settings.showCounts)
+        Group("Check") {
+            SettingRow("Test notification", "See that notifications from \(Brand.productName) reach you.", divider: false) {
+                Button("Send a test") { Task { await model.sendTestNotification() } }.buttonStyle(.line)
             }
         }
     }

@@ -100,7 +100,7 @@ It refuses to write into an account that is open, backs up what it replaces, and
 
 ## Privacy
 
-Claudock signs in to nothing and sends none of your files or conversations anywhere. It reads what the Claude apps and Claude Code already saved on your Mac. To keep the limit numbers current it also runs your own Claude Code with `/usage`, for each account whose Terminal command you have signed in to: when you press Refresh, when you open the menu bar panel or the Limits page, and every 15 minutes while the menu bar icon is shown or limit alerts are on. Claude Code asks Anthropic with its own sign-in, which Claudock does not read; no model is called and no session is saved. Otherwise Claudock goes on the network only when you ask: to look for a newer version on GitHub (Check now, or the daily check in Settings), and to download a public repository when you use Add from GitHub.
+Claudock signs in to nothing and sends none of your files or conversations anywhere. It reads what the Claude apps and Claude Code already saved on your Mac. To keep the limit numbers current it also runs your own Claude Code with `/usage`, for each account whose Terminal command you have signed in to: when you press Refresh, when you open the menu bar panel or the Limits page, and every 15 minutes while the menu bar icon is shown or limit alerts are on (every 5 minutes when a limit is close to the level you asked to be warned at). Claude Code asks Anthropic with its own sign-in, which Claudock does not read; no model is called and no session is saved. Otherwise Claudock goes on the network only when you ask: to look for a newer version on GitHub (Check now, or the daily check in Settings), and to download a public repository when you use Add from GitHub.
 
 ## Feedback
 

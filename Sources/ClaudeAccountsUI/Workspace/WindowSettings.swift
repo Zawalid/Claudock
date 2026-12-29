@@ -74,6 +74,11 @@ final class WindowSettings {
         didSet { UserDefaults.standard.set(limitAlerts, forKey: LimitAlertPreference.key) }
     }
 
+    /// The percent from which an account counts as nearly full.
+    var limitWarnAt: Int = LimitAlertLevel.current {
+        didSet { UserDefaults.standard.set(limitWarnAt, forKey: LimitAlertLevel.key) }
+    }
+
     /// A notification when a session needs you, or finishes too. Off until it is chosen.
     var sessionAlerts: SessionAlertChoice = SessionAlertPreference.choice {
         didSet { UserDefaults.standard.set(sessionAlerts.rawValue, forKey: SessionAlertPreference.key) }
@@ -158,6 +163,7 @@ final class WindowSettings {
         showCounts = true
         presence = .both
         limitAlerts = false
+        limitWarnAt = LimitAlertLevel.standard
         sessionAlerts = .off
         openAt = "home"
         defaultAccount = ""

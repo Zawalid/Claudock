@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Choose when a limit warning comes: at 75, 80, 90 or 95 percent, in Settings, Notifications. 90 stays the default.
+- While an account is close to that level and limit alerts are on, its numbers are read every 5 minutes instead of 15.
+- Notifications have their own section in Settings. They were under Appearance.
+
 ## [0.6.0] - 2026-12-28
 
 - Current limit numbers. Press Refresh in the menu bar and Claudock asks each account's own Claude Code how full its 5

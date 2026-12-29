@@ -6,6 +6,18 @@ public enum LimitAlertPreference {
     public static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? false }
 }
 
+/// How full a limit has to be to count as nearly full.
+public enum LimitAlertLevel {
+    static let key = "limitWarnAt"
+    static let choices = [75, 80, 90, 95]
+    static let standard = 90
+
+    static var current: Int {
+        let stored = UserDefaults.standard.integer(forKey: key)
+        return choices.contains(stored) ? stored : standard
+    }
+}
+
 /// Whether automatic backups are on, copied here from the app settings so the app delegate can read it: with them
 /// on, closing the window does not quit, because the backup runs while the app is open.
 public enum AutomaticBackupPreference {
@@ -25,10 +37,8 @@ struct LimitAlertTracker {
         var endsAt: Date?
     }
 
-    /// From this percent a window is nearly full.
-    static let nearAt = 90
-    /// A nearly full window is only announced again after it has fallen below this.
-    static let rearmBelow = 80
+    /// A nearly full window is only announced again after it has fallen this far under the level.
+    static let rearmMargin = 10
 
     private var seen: [String: [String: Seen]] = [:]
     /// Accounts already said to be out, until they are seen with room again.
@@ -39,7 +49,7 @@ struct LimitAlertTracker {
         told = []
     }
 
-    mutating func alerts(for cards: [AppModel.PlanCard], now: Date) -> [LimitAlert] {
+    mutating func alerts(for cards: [AppModel.PlanCard], warnAt: Int = LimitAlertLevel.standard, now: Date) -> [LimitAlert] {
         var out: [LimitAlert] = []
         for card in cards {
             let id = card.account.id
@@ -59,7 +69,7 @@ struct LimitAlertTracker {
                 if card.alert != nil || (meter.percent ?? 0) >= 100 {
                     phase = .full
                 } else if let percent = meter.percent {
-                    phase = percent >= Self.nearAt ? .near : percent < Self.rearmBelow ? .low : (previous?.phase == .near ? .near : .low)
+                    phase = percent >= warnAt ? .near : percent < warnAt - Self.rearmMargin ? .low : (previous?.phase == .near ? .near : .low)
                 } else {
                     phase = .low
                 }
@@ -101,7 +111,8 @@ struct LimitAlertTracker {
                 .filter { $0.1 >= 20 }.max { $0.1 < $1.1 }
             if !near.isEmpty {
                 let hint = others.map { " \($0.0) has \($0.1)% left." } ?? ""
-                out.append(LimitAlert(id: "limit-near-\(id)", title: "\(card.account.label) is nearly full", body: near.joined(separator: ". ") + "." + hint))
+                let title = "\(card.account.label) is \(warnAt < 90 ? "getting" : "nearly") full"
+                out.append(LimitAlert(id: "limit-near-\(id)", title: title, body: near.joined(separator: ". ") + "." + hint))
             }
             if !back.isEmpty {
                 out.append(LimitAlert(id: "limit-back-\(id)", title: "\(card.account.label) has room again", body: back.joined(separator: ". ") + "."))

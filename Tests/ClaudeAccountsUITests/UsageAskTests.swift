@@ -175,6 +175,52 @@ private func model(_ box: UIBox, _ asker: UsageAsker) async -> AppModel {
         #expect(claude.environments.count == 2)
     }
 
+    @Test func closeToTheWarningLevelItAsksEveryFiveMinutes() async throws {
+        let alertsBefore = UserDefaults.standard.object(forKey: LimitAlertPreference.key)
+        let levelBefore = UserDefaults.standard.object(forKey: LimitAlertLevel.key)
+        defer {
+            for (key, value) in [(LimitAlertPreference.key, alertsBefore), (LimitAlertLevel.key, levelBefore)] {
+                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+        }
+        let box = try UIBox()
+        defer { box.cleanup() }
+        let folders = try box.writeCLIFolders()
+        try signIn(folders.main)
+        let claude = FakeClaude()
+        let clock = TestClock()
+        var dependencies = box.dependencies()
+        dependencies.usage = claude.asker
+        dependencies.now = { clock.now }
+        let model = AppModel(dependencies: dependencies)
+        let settings = model.workspace.settings
+        settings.limitAlerts = true
+        settings.limitWarnAt = 90
+
+        // The week is at 64%, more than twenty points under the level: every quarter of an hour.
+        await model.refreshForMenuBar(panelOpened: false)
+        clock.pass(minutes: 5)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 1)
+
+        // Within twenty points of it: every five minutes.
+        settings.limitWarnAt = 80
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 2)
+        clock.pass(minutes: 4)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 2)
+        clock.pass(minutes: 1)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 3)
+
+        // With the alerts off there is nothing to be early for.
+        settings.limitAlerts = false
+        clock.pass(minutes: 5)
+        await model.refreshForMenuBar(panelOpened: false)
+        #expect(claude.environments.count == 3)
+    }
+
     @Test func withoutClaudeCodeThereIsNothingToPressAndNothingSaid() async throws {
         let box = try UIBox()
         defer { box.cleanup() }

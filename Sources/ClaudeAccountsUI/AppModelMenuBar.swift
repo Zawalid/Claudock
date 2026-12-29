@@ -236,6 +236,19 @@ extension AppModel {
 
     /// How old the last answer from Claude Code gets before the background pass asks again.
     private static let askEvery: TimeInterval = 15 * 60
+    /// The same when a warning is near, so that it does not come long after its level was passed.
+    private static let askEveryWhenClose: TimeInterval = 5 * 60
+    /// This far under the warning level counts as near.
+    private static let closeMargin = 20
+
+    /// A limit within reach of a warning that is wanted. A full one has nothing left to warn about.
+    private var nearAWarning: Bool {
+        guard workspace.settings.limitAlerts else { return false }
+        let from = workspace.settings.limitWarnAt - Self.closeMargin
+        return planCards.contains { card in
+            card.meters.prefix(2).contains { $0.percent.map { $0 >= from && $0 < 100 } ?? false }
+        }
+    }
 
     /// Reads what the item shows: what is open, the limit numbers and, for an opened panel, the last conversations.
     /// An opened panel also runs the full pass when the last one is over a minute old. Reads only.
@@ -250,7 +263,7 @@ extension AppModel {
             // The conversations are read ahead too: the first read takes a while, and the panel should open with them.
             async let usage: Void = usageFiles.reload(maxAge: 30)
             // The apps save too seldom to go by, so the icon and the alerts get numbers of their own.
-            async let limits: Void = usageFiles.ask(maxAge: Self.askEvery)
+            async let limits: Void = usageFiles.ask(maxAge: nearAWarning ? Self.askEveryWhenClose : Self.askEvery)
             if showsMenuBarItem { await sessionFiles.reload(maxAge: 300) }
             await usage
             await limits
@@ -311,7 +324,7 @@ extension AppModel {
             return
         }
         guard workspace.watch.measured else { return }
-        for alert in limitAlertTracker.alerts(for: planCards, now: now()) {
+        for alert in limitAlertTracker.alerts(for: planCards, warnAt: workspace.settings.limitWarnAt, now: now()) {
             await dependencies.notifier.post(await addingContinue(to: alert))
         }
     }
