@@ -28,7 +28,27 @@ enum ActivityReal {
         return result.sorted { $0.date > $1.date }
     }
 
+    private static func entry(forMany record: RenameRecord, _ batch: [RenameRequest]) -> ActivityEntry {
+        var detail = switch record.state {
+        case .running: "Stopped part way. Put it back to return everything to where it was."
+        case .undone: "Undone."
+        case .done: "Their conversations, memory and settings followed the folders."
+        }
+        detail += "\n" + batch.map { "\(($0.old as NSString).lastPathComponent) to \(($0.new as NSString).abbreviatingWithTildeInPath)" }
+            .joined(separator: "\n")
+        if let left = record.leftBehind, !left.isEmpty { detail += "\nSet aside and left: \(left.joined(separator: ", "))" }
+        if let git = record.gitProblem { detail += "\nGit could not be told where the folders are now. In Terminal, run:\n\(git)" }
+        return ActivityEntry(
+            id: "rename-" + record.stamp, date: record.date, account: nil,
+            what: "Reconnected \(Words.plural(batch.count, "folder"))", detail: detail, kind: .project,
+            canUndo: record.state != .undone, undone: record.state == .undone,
+            undoText: "Claude's records go back to the old paths. What was made since stays, and the folders on disk are not touched.",
+            rename: record.stamp, interrupted: record.state == .running
+        )
+    }
+
     static func entry(for record: RenameRecord) -> ActivityEntry {
+        if let batch = record.batch { return entry(forMany: record, batch) }
         let old = (record.request.old as NSString).lastPathComponent
         let new = (record.request.new as NSString).lastPathComponent
         let reconnect = record.request.kind == .reconnect

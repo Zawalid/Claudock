@@ -96,6 +96,19 @@ public func mentions(of batch: [RenameRequest], in world: RenameWorld) -> [Strin
     return Set(out).sorted()
 }
 
+extension RenameWorld {
+    /// Whether Claude keeps conversations or memory under this path.
+    public func hasHistory(_ path: String) -> Bool {
+        let name = encodedFolderName(path)
+        return projectStores.contains { store in
+            let folder = store + "/" + name
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+            if files.contains(where: { $0.hasSuffix(".jsonl") }) { return true }
+            return !((try? FileManager.default.contentsOfDirectory(atPath: folder + "/memory")) ?? []).isEmpty
+        }
+    }
+}
+
 /// What to paste into the Claude session that does the moving.
 public func moveInstructions(_ notes: Preparation, home: URL) -> String {
     var parents: [String: Int] = [:]

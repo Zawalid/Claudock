@@ -224,6 +224,7 @@ extension AppModel {
 
     /// The app's own preference keyed by folder, then everything read again.
     func finishRename(_ outcome: RenameOutcome) async {
+        if outcome.record.batch != nil { return await finishReorganize(outcome) }
         let request = outcome.record.request
         let undone = outcome.record.state == .undone
         let from = undone ? request.new : request.old
@@ -281,6 +282,7 @@ extension AppModel {
         let world = renameWorld
         var outcome: RenameOutcome?
         var putBack: RenameRequest?
+        var many = false
         var failure: String?
         let refused = await writeGate.perform("Undoing a rename") { [self] in
             do {
@@ -291,6 +293,7 @@ extension AppModel {
                     return
                 }
                 if interrupted {
+                    many = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.batch != nil
                     putBack = try await Self.putBack(stamp: stamp, in: world)
                 } else {
                     outcome = try await Self.takeBack(stamp: stamp, in: world)
@@ -302,7 +305,8 @@ extension AppModel {
         if let outcome {
             await finishRename(outcome)
         } else if let putBack {
-            movePreferredAccount(from: putBack.new, to: putBack.old)
+            // Many stopped part way have moved no preference yet.
+            if !many { movePreferredAccount(from: putBack.new, to: putBack.old) }
             await afterRename()
             notify("Put back")
         } else {

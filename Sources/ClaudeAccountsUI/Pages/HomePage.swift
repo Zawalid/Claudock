@@ -54,6 +54,7 @@ struct HomePage: View {
                 .disabled(model.legacyImportPending)
             }
             if model.legacyImportPending { setupBanner.padding(.top, 22) }
+            if let notes = model.reorganizing { ReorganizeBanner(app: model, notes: notes).padding(.top, 22) }
             HomeLedger(model: model).padding(.top, 40)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 56) {
@@ -69,6 +70,7 @@ struct HomePage: View {
             HomeAround(model: model).padding(.top, 56)
         }
         .popMenuHost($menu, model: model)
+        .task { model.loadReorganizing() }
     }
 
     /// What the page is about, said once at the top: the thing that matters most right now.

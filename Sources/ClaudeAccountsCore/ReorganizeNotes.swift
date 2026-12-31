@@ -46,11 +46,13 @@ public func noteFolders(in world: RenameWorld, now: Date = Date()) throws -> Pre
     var conversations: [String: Set<String>] = [:]
     var memory: [String: Set<String>] = [:]
     let fm = FileManager.default
-    let home = world.home.path
-    let owned = world.configFolders.map(\.path) + world.dataFolders.map(\.path) + [world.supportDir.path, home + "/Library"]
+    // Claude records folders with no link left in them, so the home is looked for both ways.
+    let homes = Set([world.home.path, realPath(world.home.path)])
+    let owned = (world.configFolders.map(\.path) + world.dataFolders.map(\.path) + [world.supportDir.path]
+        + homes.map { $0 + "/Library" }).flatMap { [$0, realPath($0)] }
 
     func note(_ path: String) -> Bool {
-        guard path.hasPrefix(home + "/"), !owned.contains(where: { isFolder(path, orInside: $0) }) else { return false }
+        guard homes.contains(where: { path.hasPrefix($0 + "/") }), !owned.contains(where: { isFolder(path, orInside: $0) }) else { return false }
         var info = stat()
         // A link is not the folder; where Claude ran in it, it recorded the folder itself.
         if lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK { return false }
@@ -216,3 +218,26 @@ public func savedNotes(in supportDir: URL) -> Preparation? {
 public func discardNotes(in supportDir: URL) {
     try? FileManager.default.removeItem(at: notesURL(supportDir))
 }
+
+private func keptNotes(_ stamp: String, in supportDir: URL) -> URL {
+    supportDir.appendingPathComponent("reorganize/done/\(stamp).json")
+}
+
+/// Kept with the reconnect they were used for, so that undoing it can open them again.
+public func keepNotes(_ notes: Preparation, for stamp: String, in supportDir: URL) throws {
+    let url = keptNotes(stamp, in: supportDir)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try writeJSONAtomically(notes, to: url)
+}
+
+/// Puts back what was noted for a reconnect that was undone. Notes opened since win for the folders they hold.
+public func reopenNotes(for stamp: String, in supportDir: URL) throws {
+    guard let data = try? Data(contentsOf: keptNotes(stamp, in: supportDir)),
+          var notes = try? JSONDecoder().decode(Preparation.self, from: data) else { return }
+    if let open = savedNotes(in: supportDir) {
+        let held = Set(open.folders.map(\.path))
+        notes = Preparation(date: open.date, folders: open.folders + notes.folders.filter { !held.contains($0.path) })
+    }
+    try saveNotes(notes, in: supportDir)
+}
+

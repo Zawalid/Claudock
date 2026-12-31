@@ -139,6 +139,8 @@ public final class AppModel {
     public var accountTab: AccountTab = .overview
     /// A dialog of the new pages, shown over the window (see `present`).
     var custom: CustomSheet?
+    /// The folders noted before a reorganization, while one is open.
+    var reorganizing: Preparation?
     /// The search palette (Command-K) is open.
     public var showPalette = false
     /// Conversations, library, usage and the rest the new pages show beyond the accounts.

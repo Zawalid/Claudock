@@ -29,6 +29,9 @@ struct ProjectsPage: View {
                 "Projects",
                 subtitle: "\(Words.plural(store.projects.count, "folder")) you have worked in with Claude. \(changed)"
             ) {
+                if model.reorganizing == nil {
+                    Button("Reorganize folders...") { model.presentReorganize() }.buttonStyle(.capsule)
+                }
                 Button {
                     Task { await model.startSessionInFolder() }
                 } label: {
@@ -36,9 +39,11 @@ struct ProjectsPage: View {
                 }
                 .buttonStyle(.line)
             }
+            if let notes = model.reorganizing { ReorganizeBanner(app: model, notes: notes).padding(.top, 18) }
             toolbar(dirty: dirty, without: without)
             list
         }
+        .task { model.loadReorganizing() }
     }
 
     private func toolbar(dirty: Int, without: Int) -> some View {
