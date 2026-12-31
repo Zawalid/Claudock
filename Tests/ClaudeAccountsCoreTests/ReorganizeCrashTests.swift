@@ -28,7 +28,8 @@ private func expectAsBefore(_ before: [String: Data], _ box: RenameBox, _ note: 
     }
 }
 
-@Test func anUndoThatDiesAtAnyStepIsFinishedByPutItBack() throws {
+@Test(arguments: [false, true])
+func anUndoThatDiesAtAnyStepIsFinishedByPutItBack(continued: Bool) throws {
     var step = 0
     var finished = false
     while !finished {
@@ -38,6 +39,15 @@ private func expectAsBefore(_ before: [String: Data], _ box: RenameBox, _ note: 
         try box.swapByHand()
         let before = try box.snapshot()
         let outcome = try box.reconnectAll(notes)
+        // A conversation carried on since has lines after the ones the reconnect added.
+        if continued {
+            for (folder, id) in [(box.sibling, RenameBox.main), (box.project, RenameBox.other)] {
+                let handle = try FileHandle(forWritingTo: box.transcript(folder, id))
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data(RenameBox.line(folder, id, text: "more").utf8))
+                try handle.close()
+            }
+        }
         var count = 0
         do {
             // Dies after a step is taken back and before that is written down.
@@ -51,6 +61,9 @@ private func expectAsBefore(_ before: [String: Data], _ box: RenameBox, _ note: 
             _ = try putBack(stamp: outcome.record.stamp, world: box.world, git: noGit)
         }
         try expectAsBefore(before, box, "step \(step)")
+        for (folder, id) in [(box.project, RenameBox.main), (box.sibling, RenameBox.other), (box.inside.api, RenameBox.api), (box.inside.worktree, RenameBox.worktree)] {
+            #expect(box.at(folder, id) == folder, "step \(step)")
+        }
     }
     #expect(step > 5)
 }
@@ -93,6 +106,46 @@ private func expectAsBefore(_ before: [String: Data], _ box: RenameBox, _ note: 
     #expect(kept.count == 1 && FileManager.default.fileExists(atPath: kept.first ?? ""))
     let record = renameRecords(in: box.support).first
     #expect(record?.state == .undone && record?.leftBehind == kept)
+}
+
+@Test func undoingHidesNothingMadeSinceWhenTheOldPathIsUsedAgain() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let notes = try box.note()
+    let new = box.path(named: "new-name")
+    try box.shift(box.project, to: new)
+    try box.folder(box.project)
+    try box.said(box.project, fresh)
+    let outcome = try box.reconnectAll(notes)
+    let later = "77777777-7777-4777-8777-777777777777"
+    try box.said(new, later)
+    try box.write("later note\n", to: box.store(new).appendingPathComponent("memory/later.md"))
+    _ = try undoRename(stamp: outcome.record.stamp, world: box.world, git: noGit)
+    #expect(FileManager.default.fileExists(atPath: box.transcript(box.project, later).path))
+    #expect(FileManager.default.fileExists(atPath: box.store(box.project).path + "/memory/later.md"))
+    #expect(box.at(box.project, fresh) == box.project && box.at(box.project, RenameBox.main) == box.project)
+    #expect(try box.snapshot().keys.filter { $0.contains(".reorganizing-") } == [])
+}
+
+@Test func whatStayedInAnEarlierTryIsStillSaid() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let notes = try box.note()
+    try box.shift(box.project, to: box.path(named: "new-name"))
+    try box.shift(box.sibling, to: box.path(named: "site"))
+    let outcome = try box.reconnectAll(notes)
+    try box.lock(box.recordsFolder)
+    #expect(throws: (any Error).self) { try undoRename(stamp: outcome.record.stamp, world: box.world, git: noGit) }
+    try box.unlock(box.recordsFolder)
+    // One old name has the same conversation again, and another cannot be written into for now.
+    try box.folder(box.sibling)
+    try box.said(box.sibling, RenameBox.other)
+    try box.folder(box.project)
+    try box.said(box.project, fresh)
+    try box.lock(box.store(box.project))
+    #expect(throws: (any Error).self) { try putBack(stamp: outcome.record.stamp, world: box.world, git: noGit) }
+    try box.unlock(box.store(box.project))
+    let kept = try putBack(stamp: outcome.record.stamp, world: box.world, git: noGit)
+    #expect(kept.contains { $0.hasSuffix(RenameBox.other + ".jsonl") }, "\(kept)")
+    #expect(renameRecords(in: box.support).first?.leftBehind == kept)
 }
 
 @Test func nothingIsBroughtUnderANameAStayingFolderIsFiledBy() throws {
