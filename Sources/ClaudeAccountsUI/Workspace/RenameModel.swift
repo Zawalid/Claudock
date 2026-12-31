@@ -282,7 +282,7 @@ extension AppModel {
         let world = renameWorld
         var outcome: RenameOutcome?
         var putBack: RenameRequest?
-        var many = false
+        var many: [RenameRequest]?
         var failure: String?
         let refused = await writeGate.perform("Undoing a rename") { [self] in
             do {
@@ -293,7 +293,7 @@ extension AppModel {
                     return
                 }
                 if interrupted {
-                    many = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.batch != nil
+                    many = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.batch
                     putBack = try await Self.putBack(stamp: stamp, in: world)
                 } else {
                     outcome = try await Self.takeBack(stamp: stamp, in: world)
@@ -305,8 +305,8 @@ extension AppModel {
         if let outcome {
             await finishRename(outcome)
         } else if let putBack {
-            // Many stopped part way have moved no preference yet.
-            if !many { movePreferredAccount(from: putBack.new, to: putBack.old) }
+            // Many stopped part way have moved no preference yet, unless it was their undo that stopped.
+            if let many { reopenReorganization(stamp, many) } else { movePreferredAccount(from: putBack.new, to: putBack.old) }
             await afterRename()
             notify("Put back")
         } else {

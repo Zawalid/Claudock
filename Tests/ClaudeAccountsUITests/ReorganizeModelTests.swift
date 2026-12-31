@@ -61,6 +61,44 @@ import ClaudeAccountsCore
         #expect(f.recordCwd == new)
     }
 
+    @Test func anUndoThatStoppedAndWasPutBackStillBringsTheNotesBack() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        let app = await f.app()
+        let model = ReorganizeModel(app: app)
+        await model.load()
+        await model.prepare()
+        _ = try move(f, to: "new-name")
+        await model.check()
+        await model.reconnect()
+        let stamp = try #require(renameRecords(in: app.dependencies.context.supportDir).first?.stamp)
+        let records = f.box.alphaSessions.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: records)
+        await app.undoRename(stamp: stamp)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: records)
+        #expect(app.reorganizing == nil)
+        await app.putBackRename(stamp: stamp)
+        #expect(f.recordCwd == f.path)
+        #expect(app.reorganizing?.folders.map(\.path) == [f.path])
+    }
+
+    @Test func aFolderAlreadyGoneWhenPreparingDoesNotHoldTheReorganizationOpen() async throws {
+        let f = try RenameUIFixture(); defer { f.box.cleanup() }
+        let removed = f.renamed("removed")
+        let folder = f.store.appendingPathComponent(encodedFolderName(removed))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let line = #"{"type":"user","cwd":"\#(removed)","sessionId":"22222222-2222-4222-8222-222222222222"}"#
+        try Data((line + "\n").utf8).write(to: folder.appendingPathComponent("22222222-2222-4222-8222-222222222222.jsonl"))
+        let app = await f.app()
+        let model = ReorganizeModel(app: app)
+        await model.load()
+        await model.prepare()
+        _ = try move(f, to: "new-name")
+        await model.check()
+        #expect(model.gone.isEmpty)
+        await model.reconnect()
+        #expect(app.reorganizing == nil)
+    }
+
     @Test func whatIsUntickedStaysNoted() async throws {
         let f = try RenameUIFixture(); defer { f.box.cleanup() }
         let app = await f.app()

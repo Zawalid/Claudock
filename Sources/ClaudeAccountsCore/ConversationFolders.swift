@@ -23,9 +23,12 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
     case renamedSince(String)
     case interrupted(String)
     case usedSinceMoved(String)
+    case takenSince(String)
 
     public var errorDescription: String? {
         switch self {
+        case .takenSince(let path):
+            "Claude has written under \((path as NSString).lastPathComponent) again since. Undoing would mix the two, so nothing was undone."
         case .usedSinceMoved(let path):
             "\(path) was used since the folder moved there, and that cannot be told from what was there before. Nothing of it was changed."
         case .badName:

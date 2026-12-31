@@ -119,7 +119,8 @@ func repairRepositories(in folder: String, mapping: PathMapping, git: GitRunner)
         // One deleted by hand is still listed, and naming it makes git fail.
         let inner = worktreePaths(of: url, git: git)
             .map { mapping.map($0) ?? $0 }
-            .filter { $0 != repository && isFolder($0, orInside: folder) && FileManager.default.fileExists(atPath: $0) }
+            // One beside the repository, moved with it, needs telling as much as one inside.
+            .filter { $0 != repository && FileManager.default.fileExists(atPath: $0) }
         return repairWorktrees(at: url, worktrees: inner, git: git)
     }
     return commands.isEmpty ? nil : commands.joined(separator: "\n")

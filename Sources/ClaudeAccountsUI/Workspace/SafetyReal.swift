@@ -36,13 +36,15 @@ enum ActivityReal {
         }
         detail += "\n" + batch.map { "\(($0.old as NSString).lastPathComponent) to \(($0.new as NSString).abbreviatingWithTildeInPath)" }
             .joined(separator: "\n")
-        if let left = record.leftBehind, !left.isEmpty { detail += "\nSet aside and left: \(left.joined(separator: ", "))" }
+        if let left = record.leftBehind, !left.isEmpty {
+            detail += "\nNot moved, because the new place already had one by that name:\n\(left.joined(separator: "\n"))"
+        }
         if let git = record.gitProblem { detail += "\nGit could not be told where the folders are now. In Terminal, run:\n\(git)" }
         return ActivityEntry(
             id: "rename-" + record.stamp, date: record.date, account: nil,
             what: "Reconnected \(Words.plural(batch.count, "folder"))", detail: detail, kind: .project,
             canUndo: record.state != .undone, undone: record.state == .undone,
-            undoText: "Claude's records go back to the old paths. What was made since stays, and the folders on disk are not touched.",
+            undoText: "Claude's records go back to the old paths, with any conversation started in these projects since. The folders on disk are not touched.",
             rename: record.stamp, interrupted: record.state == .running
         )
     }
@@ -65,7 +67,7 @@ enum ActivityReal {
         let undoText = record.state == .running
             ? "Everything it had changed goes back to the old name. Quit the Claude apps and sessions that use the folder first."
             : reconnect
-            ? "What the reconnect moved goes back to the old name. What was made since stays with \(new), and the folder on disk is not touched."
+            ? "What the reconnect moved goes back to the old name, with any conversation started there since. The folder on disk is not touched."
             : "The folder gets the name \(old) back, with everything made under \(new). Quit the Claude apps and sessions that use it first."
         return ActivityEntry(
             id: "rename-" + record.stamp, date: record.date, account: nil,

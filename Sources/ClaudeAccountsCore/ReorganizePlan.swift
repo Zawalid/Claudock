@@ -10,19 +10,30 @@ public func planReorganize(
 ) throws -> RenamePlan {
     let fm = FileManager.default
     let followed = followFolders(notes, in: world)
+    let fates = Dictionary(followed.map { ($0.folder.path, $0.fate) }, uniquingKeysWith: { first, _ in first })
+    // Left out by the person, or moved along with one that was.
+    func leftOut(_ path: String) -> Bool {
+        if leaving.contains(path) { return true }
+        if case .moved(_, let parent?) = fates[path] { return leftOut(parent) }
+        return false
+    }
     var moving: [String: (new: String, folder: NotedFolder)] = [:]
     for one in followed {
-        guard case .moved(let new, let parent) = one.fate, !leaving.contains(one.folder.path),
-              parent.map({ !leaving.contains($0) }) ?? true else { continue }
+        guard case .moved(let new, _) = one.fate, !leftOut(one.folder.path) else { continue }
         moving[one.folder.path] = (new, one.folder)
     }
-    // One that stays keeps its history where it is, so nothing else can be brought to that name.
+    // One that stays keeps its history where it is, so nothing else can be brought to that name. A folder that is
+    // gone is different: nothing is at its path, so what comes there joins its history.
+    var held: [String] = []
     var settled = false
     while !settled {
         settled = true
-        let staying = Set(followed.filter { $0.fate != .unchanged && moving[$0.folder.path] == nil }.map(\.folder.path))
+        let staying = Set(followed.filter {
+            $0.fate != .unchanged && $0.fate != .gone && moving[$0.folder.path] == nil
+        }.map(\.folder.path))
         for (old, move) in moving where staying.contains(move.new) {
             moving[old] = nil
+            held.append(old)
             settled = false
         }
     }
@@ -41,6 +52,7 @@ public func planReorganize(
     var moves: [FolderMove] = []
     var transcripts: [String] = []
     var strangers: Set<String> = []
+    var strangerFolders: Set<String> = []
     var notesCount = 0
     var clashing: [String] = []
     let noted = Dictionary(notes.folders.map { (encodedFolderName($0.path), $0) }, uniquingKeysWith: { first, _ in first })
@@ -57,9 +69,15 @@ public func planReorganize(
                 guard let move = moving[known.path] else { continue }
                 (folder, old, new) = (move.folder, known.path, move.new)
             } else {
-                // Made since the notes, in a folder that was inside a moved one and is not there any more.
+                // Made since the notes, in a folder that was inside a moved one.
                 guard let cwd = recorded.compactMap(\.folder).first, encodedFolderName(cwd) == name,
-                      !fm.fileExists(atPath: cwd), let mapped = folders.map(cwd), mapped != cwd else { continue }
+                      let mapped = folders.map(cwd), mapped != cwd else { continue }
+                // There is a folder there now, so what was said in it was said there and stays.
+                if fm.fileExists(atPath: cwd) {
+                    strangers.formUnion(recorded.map { String($0.file.dropLast(6)) })
+                    strangerFolders.insert(cwd)
+                    continue
+                }
                 (folder, old, new) = (NotedFolder(path: cwd, conversations: [], memory: []), cwd, mapped)
             }
             let known = Set(folder.conversations)
@@ -95,19 +113,28 @@ public func planReorganize(
             if !pairs.contains(where: { $0.old == move.from }) { pairs.append(.init(old: move.from, new: move.to)) }
         }
     }
+    for path in strangerFolders where !pairs.contains(where: { $0.old == path }) {
+        pairs.append(.init(old: path, new: path))
+    }
     let mapping = PathMapping(pairs: pairs, home: world.home.path)
 
     let needles = Needles(mapping)
     var files: [String] = []
     var holding: [String] = []
-    func add(_ path: String) throws -> Bool {
+    // `strict` for what Claude is run by. What is only kept with a conversation may be anything.
+    func add(_ path: String, strict: Bool = true) throws -> Bool {
         guard !files.contains(path), fm.fileExists(atPath: path) else { return false }
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { throw RenameRefusal.unreadable(path) }
         guard needles.appear(in: data) else { return false }
-        guard let text = try? JSONText(data) else { throw RenameRefusal.unreadable(path) }
+        guard let text = try? JSONText(data) else {
+            if strict { throw RenameRefusal.unreadable(path) }
+            return false
+        }
         let id = parseLine(data)?["cliSessionId"] as? String
         if let id, strangers.contains(id) { return false }
-        guard text.rewriting(mapping, collisions: .keepExisting).changed > 0 else { return false }
+        // A settings entry that keeps its old name still gives the other what it has.
+        let result = text.rewriting(mapping, collisions: .keepExisting)
+        guard result.changed > 0 || !result.skipped.isEmpty else { return false }
         files.append(path)
         return true
     }
@@ -122,7 +149,7 @@ public func planReorganize(
     for move in moves {
         for name in ((try? fm.subpathsOfDirectory(atPath: move.from)) ?? []).sorted()
         where name.hasSuffix(".json") && !name.hasPrefix("memory/") {
-            _ = try add(move.from + "/" + name)
+            _ = try add(move.from + "/" + name, strict: false)
         }
     }
     for data in world.dataFolders {
@@ -158,5 +185,6 @@ public func planReorganize(
     )
     plan.batch = batch
     plan.strangers = strangers
+    plan.held = held.sorted()
     return plan
 }

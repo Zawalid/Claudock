@@ -34,6 +34,8 @@ public struct RenamePlan: Equatable, Sendable {
     public var batch: [RenameRequest] = []
     /// Conversations made at a path another folder has taken since, which stay.
     public var strangers: Set<String> = []
+    /// Folders that moved and wait, because another that stays is filed under their new name.
+    public var held: [String] = []
 }
 
 public func planRename(_ request: RenameRequest, in world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {

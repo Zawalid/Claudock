@@ -33,17 +33,23 @@ public func safetyCopySize(_ notes: Preparation, in world: RenameWorld) -> Int64
     }
 }
 
-/// Copies them under the app's own folder, each at its full path. Returns where.
+/// Copies them under the app's own folder, each at its full path. Returns where. The copy has its name only once it
+/// holds everything.
 public func makeSafetyCopy(_ notes: Preparation, in world: RenameWorld) throws -> URL {
     let fm = FileManager.default
     let root = safetyCopiesFolder(world.supportDir).appendingPathComponent(String(Int(notes.date.timeIntervalSince1970)), isDirectory: true)
+    let partial = URL(fileURLWithPath: root.path + ".partial", isDirectory: true)
+    // Both are this function's own, left by an earlier try.
+    for old in [partial, root] where fm.fileExists(atPath: old.path) { try fm.removeItem(at: old) }
+    try fm.createDirectory(at: partial, withIntermediateDirectories: true)
     for item in safetyCopyItems(notes, in: world) {
-        let target = root.path + item
+        let target = partial.path + item
         try fm.createDirectory(atPath: (target as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         if fm.fileExists(atPath: target) { continue }
         // A link to a file is followed, so that the copy holds what was in it.
         try fm.copyItem(atPath: realPath(item), toPath: target)
     }
+    try fm.moveItem(at: partial, to: root)
     return root
 }
 

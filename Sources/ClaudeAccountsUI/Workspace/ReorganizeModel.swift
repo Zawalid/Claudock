@@ -15,6 +15,7 @@ final class ReorganizeModel {
 
     private(set) var folderCount = 0
     private(set) var missingCount = 0
+    private(set) var unfollowable: [String] = []
     private(set) var copySize: Int64 = 0
     private(set) var copy: URL?
 
@@ -41,9 +42,20 @@ final class ReorganizeModel {
         followed.filter { if case .moved(_, nil) = $0.fate { true } else { false } }
     }
 
-    /// Folders that cannot be found and that Claude still has something for.
+    /// Folders that were there when noted, cannot be found now, and that Claude still has something for. One
+    /// already missing then was never this reorganization's to follow.
     var gone: [FollowedFolder] {
-        followed.filter { $0.fate == .gone && hasHistory($0.folder) }
+        followed.filter { $0.fate == .gone && $0.folder.number != nil && hasHistory($0.folder) }
+    }
+
+    /// Moved folders that wait for another to leave their new name.
+    var held: [String] { plan?.held ?? [] }
+
+    /// New places that have history already, which the reconnect adds to.
+    var joining: [String] {
+        guard let plan else { return [] }
+        let names = Set(plan.moves.filter(\.merges).map { ($0.to as NSString).lastPathComponent })
+        return plan.batch.map(\.new).filter { names.contains(encodedFolderName($0)) }
     }
 
     var refused: [(folder: String, why: String)] {
@@ -86,6 +98,7 @@ final class ReorganizeModel {
             found = notes
             folderCount = notes.folders.filter { $0.number != nil }.count
             missingCount = notes.folders.count - folderCount
+            unfollowable = cannotFollow(notes)
             copySize = size
         } catch {
             failure = error.localizedDescription
@@ -181,11 +194,13 @@ final class ReorganizeModel {
     private func keepWhatIsLeft(of notes: Preparation, after outcome: RenameOutcome, in world: RenameWorld) {
         var rest = notes
         let done = Set((outcome.record.batch ?? []).map(\.old))
-        rest.folders.removeAll { done.contains($0.path) }
+        // What was noted at a place a folder has since taken is part of that folder's history now.
+        let taken = Set((outcome.record.batch ?? []).map(\.new))
+        rest.folders.removeAll { done.contains($0.path) || taken.contains($0.path) }
         let open = followFolders(rest, in: world).contains { one in
             switch one.fate {
             case .unchanged: false
-            case .gone: world.hasHistory(one.folder.path)
+            case .gone: one.folder.number != nil && world.hasHistory(one.folder.path)
             case .moved, .refused: true
             }
         }
@@ -258,6 +273,23 @@ final class ReorganizeModel {
 }
 
 extension AppModel {
+    /// All at once: one folder's new name may be another's old one.
+    func movePreferredAccounts(_ pairs: [(from: String, to: String)]) {
+        let key = SessionFilesModel.defaultAccountsKey
+        guard let map = sessionFiles.defaults.dictionary(forKey: key) as? [String: String] else { return }
+        var out = map
+        for pair in pairs where map[pair.from] != nil { out[pair.from] = nil }
+        for pair in pairs { if let account = map[pair.from] { out[pair.to] = account } }
+        sessionFiles.defaults.set(out, forKey: key)
+    }
+
+    /// An undo that stopped and was then put back is an undo all the same: the notes it used open again.
+    func reopenReorganization(_ stamp: String, _ batch: [RenameRequest]) {
+        guard (try? reopenNotes(for: stamp, in: dependencies.context.supportDir)) == true else { return }
+        movePreferredAccounts(batch.map { (from: $0.new, to: $0.old) })
+        loadReorganizing()
+    }
+
     func loadReorganizing() {
         let notes = savedNotes(in: dependencies.context.supportDir)
         if reorganizing != notes { reorganizing = notes }
@@ -271,15 +303,7 @@ extension AppModel {
             try? reopenNotes(for: outcome.record.stamp, in: dependencies.context.supportDir)
             loadReorganizing()
         }
-        let pairs = batch.map { undone ? (from: $0.new, to: $0.old) : (from: $0.old, to: $0.new) }
-        let key = SessionFilesModel.defaultAccountsKey
-        if let map = sessionFiles.defaults.dictionary(forKey: key) as? [String: String] {
-            // All at once: one folder's new name may be another's old one.
-            var out = map
-            for pair in pairs where map[pair.from] != nil { out[pair.from] = nil }
-            for pair in pairs { if let account = map[pair.from] { out[pair.to] = account } }
-            sessionFiles.defaults.set(out, forKey: key)
-        }
+        movePreferredAccounts(batch.map { undone ? (from: $0.new, to: $0.old) : (from: $0.old, to: $0.new) })
         await afterRename()
         let count = Words.plural(batch.count, "folder")
         guard !undone else { return notify("Undone for \(count)") }

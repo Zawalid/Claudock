@@ -101,20 +101,27 @@ struct JSONText {
             case .object(let members):
                 var dropped: Set<Int> = []
                 var untouched: Set<Int> = []
-                for (index, member) in members.enumerated() {
-                    // One that is itself being renamed leaves its name free, as when two folders trade names.
-                    guard only == nil, let new = mapping.map(member.key),
-                          let taken = members.firstIndex(where: { $0.key == new }), taken != index,
-                          mapping.map(members[taken].key).map({ $0 == members[taken].key }) ?? true
-                    else { continue }
-                    switch collisions {
-                    case .replaceExisting:
-                        dropped.insert(taken)
-                        removed.append(RemovedMember(path: path, key: new, raw: text(members[taken].value.range)))
-                    case .keepExisting:
-                        untouched.insert(index)
-                        skipped.append(RemovedMember(path: path, key: new, raw: text(member.value.range)))
+                // Again until nothing changes: a name that stays where it is can keep another from taking it.
+                var settled = false
+                while !settled {
+                    settled = true
+                    for (index, member) in members.enumerated() where !untouched.contains(index) && !dropped.contains(index) {
+                        // One that is itself being renamed leaves its name free, as when two folders trade names.
+                        guard only == nil, let new = mapping.map(member.key),
+                              let taken = members.firstIndex(where: { $0.key == new }), taken != index,
+                              untouched.contains(taken) || (mapping.map(members[taken].key).map({ $0 == members[taken].key }) ?? true)
+                        else { continue }
+                        switch collisions {
+                        case .replaceExisting:
+                            dropped.insert(taken)
+                            removed.append(RemovedMember(path: path, key: new, raw: text(members[taken].value.range)))
+                        case .keepExisting:
+                            untouched.insert(index)
+                            skipped.append(RemovedMember(path: path, key: new, raw: text(member.value.range)))
+                        }
+                        settled = false
                     }
+                    if collisions == .replaceExisting { break }
                 }
                 edits += removals(of: dropped, in: members.map { $0.keyRange.lowerBound..<$0.value.range.upperBound }).map { ($0, []) }
                 changed += dropped.count

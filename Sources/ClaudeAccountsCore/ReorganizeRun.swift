@@ -29,11 +29,18 @@ extension RenameRun {
             if fm.fileExists(atPath: move.to) {
                 let name = (move.from as NSString).lastPathComponent
                 kept += try merge(FolderMove(from: aside, to: move.to, merges: true), oldName: oldNames[name] ?? name)
-                // What could not be merged goes back to the name Claude reads.
-                if fm.fileExists(atPath: aside), !fm.fileExists(atPath: move.from) { try self.move(aside, to: move.from) }
             } else {
                 try self.move(aside, to: move.to)
             }
+        }
+        // What the new place already had stays, under the old name once every name is settled, and is said.
+        for (aside, move) in waiting where fm.fileExists(atPath: aside) {
+            var at = aside
+            if !fm.fileExists(atPath: move.from) {
+                try self.move(aside, to: move.from)
+                at = move.from
+            }
+            stayed += ((try? fm.contentsOfDirectory(atPath: at)) ?? []).sorted().map { at + "/" + $0 }
         }
         // Where each conversation folder is now, to reach what was in it.
         let stores = PathMapping(pairs: plan.moves.map { .init(old: $0.from, new: $0.to) }, home: mapping.home)

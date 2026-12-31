@@ -59,6 +59,10 @@ struct ReorganizeSheet: View {
         if model.missingCount > 0 {
             row("Already gone", Words.plural(model.missingCount, "folder") + ". Each follows only the folder it was in.")
         }
+        if !model.unfollowable.isEmpty {
+            row("Not followed", "Claude files these in a way a move cannot be followed. Leave them where they are.", mood: Tone.warn)
+            MonoBox(lines: model.unfollowable.prefix(4).map(short), more: max(model.unfollowable.count - 4, 0))
+        }
     }
 
     @ViewBuilder private var noted: some View {
@@ -87,6 +91,14 @@ struct ReorganizeSheet: View {
         ForEach(model.refused, id: \.folder) { one in
             row("Not followed", short(one.folder) + ". " + one.why, mood: Tone.warn)
         }
+        if !model.held.isEmpty {
+            row("Waits", "Another folder that stays still has history under the new name of these.", mood: Tone.warn)
+            MonoBox(lines: model.held.prefix(4).map(short), more: max(model.held.count - 4, 0))
+        }
+        if !model.joining.isEmpty {
+            row("Joins", "These places have history already. The two are put together, and nothing is replaced.")
+            MonoBox(lines: model.joining.prefix(4).map(short), more: max(model.joining.count - 4, 0))
+        }
         if let plan = model.plan, !plan.batch.isEmpty {
             row("Comes along", [Words.plural(plan.conversations, "conversation"), Words.plural(plan.memoryNotes, "memory note")].joined(separator: ", "))
             if !plan.rulesLeft.isEmpty {
@@ -105,6 +117,9 @@ struct ReorganizeSheet: View {
             row("Close first", model.blockers.map(app.renameBlockerText).joined(separator: "\n"), mood: Tone.danger)
         }
         copyRow
+        if !model.moved.isEmpty || !model.gone.isEmpty {
+            SheetNote(text: "Done reorganizing forgets where the folders were. What is not reconnected by then can only be reconnected one at a time.")
+        }
     }
 
     @ViewBuilder private var footer: some View {
