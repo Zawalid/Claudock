@@ -73,7 +73,11 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
         try run.save()
         kept = try plan.batch.isEmpty ? run.perform(plan) : run.performBatch(plan)
     } catch {
-        let (left, remaining) = walkBack(run.record.steps, mapping: plan.mapping, collisions: collisions)
+        var stopped = run.record
+        let (left, remaining, kept) = walkBack(run.record.steps, mapping: plan.mapping, collisions: collisions) { remaining in
+            stopped.steps = remaining
+            try? writeJSONAtomically(stopped, to: recordURL(world.supportDir, stopped.stamp))
+        }
         // Nothing left to do: the record is not listed, and its copies stay.
         if left.isEmpty {
             try? FileManager.default.removeItem(at: recordURL(world.supportDir, run.record.stamp))
@@ -81,7 +85,7 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
             run.record.steps = remaining
             try? run.save()
         }
-        throw RenameFailure(reason: error.localizedDescription, left: left, copies: session.directory.path)
+        throw RenameFailure(reason: error.localizedDescription, left: left + kept, copies: session.directory.path)
     }
 
     let folders = plan.batch.isEmpty ? [plan.request.new] : plan.batch.map(\.new)
@@ -90,9 +94,9 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
         var directory: ObjCBool = false
         return FileManager.default.fileExists(atPath: folder + "/.git", isDirectory: &directory) && directory.boolValue
     }
-    let problems = (folders.filter(isRepository) + folders.filter { !isRepository($0) })
-        .compactMap { repairRepositories(in: $0, mapping: plan.mapping, git: git) }
-    let gitProblem = problems.isEmpty ? nil : Set(problems).sorted().joined(separator: "\n")
+    let gitProblem = repairRepositories(
+        in: folders.filter(isRepository) + folders.filter { !isRepository($0) }, mapping: plan.mapping, git: git
+    )
     // With many, a new path can be another's old one, so only what was put aside and left is looked for.
     let left = plan.batch.isEmpty ? leftovers(plan, world: world) : run.stayed + leftAside(plan)
     run.record.state = .done
@@ -145,10 +149,26 @@ public func undoPlan(stamp: String, world: RenameWorld, git: GitRunner = systemG
 /// Renames the folder back, so that what was made since goes back with it. A reconnect has no folder to rename:
 /// what it moved goes back, and what was made since stays.
 public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenameOutcome {
+    try undoRename(stamp: stamp, world: world, git: git) { _ in }
+}
+
+/// `stepped` is told after each step a reconnect takes back, before that is written down.
+func undoRename(
+    stamp: String, world: RenameWorld, git: GitRunner, stepped: ([RenameStep]) throws -> Void
+) throws -> RenameOutcome {
     var record = try undoable(stamp, world: world)
     if record.request.kind == .reconnect {
         if let name = taken(record.steps) { throw RenameRefusal.takenSince(name) }
-        let (left, remaining) = walkBack(record.steps, mapping: record.mapping, collisions: .keepExisting)
+        // Said before anything moves, and after each step, so that dying part way leaves only Put it back to do.
+        let url = recordURL(world.supportDir, record.stamp)
+        var going = record
+        going.state = .running
+        try writeJSONAtomically(going, to: url)
+        let (left, remaining, kept) = try walkBack(record.steps, mapping: record.mapping, collisions: .keepExisting) { remaining in
+            try stepped(remaining)
+            going.steps = remaining
+            try? writeJSONAtomically(going, to: url)
+        }
         guard left.isEmpty else {
             // Part of it is back: the rest is what Put it back has to do.
             record.state = .running
@@ -158,8 +178,9 @@ public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = syste
                                 copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
         }
         record.state = .undone
-        try writeJSONAtomically(record, to: recordURL(world.supportDir, record.stamp))
-        return RenameOutcome(record: record, leftBehind: [], gitProblem: nil, keptBeside: [])
+        record.leftBehind = kept.isEmpty ? nil : kept
+        try writeJSONAtomically(record, to: url)
+        return RenameOutcome(record: record, leftBehind: kept, gitProblem: nil, keptBeside: [])
     }
     var outcome = try performRename(try undoPlan(stamp: stamp, world: world, git: git), world: world, git: git)
     // The folder is back: from here nothing may stop the record saying so.
@@ -231,11 +252,17 @@ private func takingBack(_ record: RenameRecord, world: RenameWorld) -> RenamePla
     return plan
 }
 
-public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws {
+/// Returns the conversations that stayed where they were, newer ones having their names.
+@discardableResult
+public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> [String] {
     guard let record = renameRecords(in: world.supportDir).first(where: { $0.stamp == stamp }), record.state == .running else {
         throw RenameRefusal.alreadyUndone
     }
-    let (left, remaining) = walkBack(record.steps, mapping: record.mapping, collisions: .for(record.request.kind))
+    var going = record
+    let (left, remaining, kept) = walkBack(record.steps, mapping: record.mapping, collisions: .for(record.request.kind)) { remaining in
+        going.steps = remaining
+        try? writeJSONAtomically(going, to: recordURL(world.supportDir, stamp))
+    }
     guard left.isEmpty else {
         var record = record
         record.steps = remaining
@@ -244,7 +271,16 @@ public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGi
                             copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
     }
     _ = repairRepositories(in: record.request.old, mapping: record.mapping.reversed, git: git)
-    try FileManager.default.removeItem(at: recordURL(world.supportDir, stamp))
+    if kept.isEmpty {
+        try FileManager.default.removeItem(at: recordURL(world.supportDir, stamp))
+    } else {
+        // Kept in Activity, where what stayed can still be read.
+        var record = record
+        record.state = .undone
+        record.leftBehind = kept
+        try writeJSONAtomically(record, to: recordURL(world.supportDir, stamp))
+    }
+    return kept
 }
 
 /// The records of the renames made, newest first.
@@ -429,11 +465,17 @@ private func replace(_ url: URL, with data: Data, ifStill before: Data) throws -
 // MARK: - Putting back
 
 /// Walks the steps backwards and stops at the first that cannot be taken back, so that what remains is exactly what
-/// is still done and another try carries on from there. Returns that step's path, and the steps that remain. A step
-/// that was never done is not a failure.
-func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollision) -> (left: [String], remaining: [RenameStep]) {
+/// is still done and another try carries on from there. A step that was never done is not a failure.
+///
+/// `left` is that step's path and `remaining` the steps still done. `kept` are conversations that stayed where they
+/// were because newer ones have their names. `progress` is told what remains after each step, so that a crash part
+/// way is one more stop to carry on from.
+func walkBack(
+    _ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollision, progress: ([RenameStep]) throws -> Void = { _ in }
+) rethrows -> (left: [String], remaining: [RenameStep], kept: [String]) {
     let fm = FileManager.default
     var asides: Set<String> = []
+    var kept: [String] = []
     // Put-aside folders emptied on the way back. `rmdir` only ever removes a folder that holds nothing.
     defer {
         for aside in asides {
@@ -451,12 +493,16 @@ func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollis
                 path = to
                 if let aside = asideFolder(to) { asides.insert(aside) }
                 guard fm.fileExists(atPath: to) else { break }
+                // What was put aside has a name nothing else takes: still there, it was never moved on.
+                if fm.fileExists(atPath: from), asideFolder(from) != nil, asideFolder(to) == nil { break }
                 if !fm.fileExists(atPath: from) {
                     try fm.createDirectory(atPath: (from as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
                     try fm.moveItem(atPath: to, toPath: from)
                 } else if !isSameItem(from, to) {
-                    // Something new has the name. What is at `to` would be left where nobody reads it.
-                    return ([to], Array(steps[...index]))
+                    // Something new has the name. Claude's history is put together with it, so that none of it is
+                    // left where nobody reads it. Anything else is for the person.
+                    guard isHistory(from) else { return ([to], Array(steps[...index]), kept) }
+                    kept += try fold(to, into: from)
                 }
             case .appended(let file, let line):
                 path = file
@@ -476,10 +522,56 @@ func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollis
                 break
             }
         } catch {
-            return ([path], Array(steps[...index]))
+            return ([path], Array(steps[...index]), kept)
         }
+        try progress(Array(steps[..<index]))
     }
-    return ([], [])
+    return ([], [], kept)
+}
+
+/// Whether `path` is inside a folder Claude files a project's history in, which are named for a full path.
+private func isHistory(_ path: String) -> Bool {
+    let parts = path.split(separator: "/")
+    return zip(parts, parts.dropFirst()).contains { $0 == "projects" && $1.hasPrefix("-") }
+}
+
+/// Puts what is at `source` with what is at `target`, replacing nothing. Returns what had to stay.
+private func fold(_ source: String, into target: String) throws -> [String] {
+    let fm = FileManager.default
+    var sourceIsFolder: ObjCBool = false, targetIsFolder: ObjCBool = false
+    guard fm.fileExists(atPath: source, isDirectory: &sourceIsFolder) else { return [] }
+    if !fm.fileExists(atPath: target, isDirectory: &targetIsFolder) {
+        try fm.moveItem(atPath: source, toPath: target)
+        return []
+    }
+    if sourceIsFolder.boolValue, targetIsFolder.boolValue {
+        var kept: [String] = []
+        for name in try fm.contentsOfDirectory(atPath: source).sorted() {
+            kept += try fold(source + "/" + name, into: target + "/" + name)
+        }
+        rmdir(source)
+        return kept
+    }
+    if fm.contentsEqual(atPath: source, andPath: target) { return [] }
+    let name = (source as NSString).lastPathComponent
+    guard name.hasSuffix(".md") else { return [source] }
+    if name == "MEMORY.md" {
+        // Claude's index of the notes: it gains the lines it does not have.
+        let now = try String(contentsOfFile: target, encoding: .utf8)
+        let have = Set(now.split(separator: "\n").map(String.init))
+        let more = try String(contentsOfFile: source, encoding: .utf8).split(separator: "\n").map(String.init)
+            .filter { !have.contains($0) }
+        if !more.isEmpty {
+            let text = now + (now.isEmpty || now.hasSuffix("\n") ? "" : "\n") + more.joined(separator: "\n") + "\n"
+            try rewriteFile(target) { _ in Data(text.utf8) }
+        }
+        return []
+    }
+    let stem = (target as NSString).deletingPathExtension
+    var count = 1
+    while fm.fileExists(atPath: "\(stem)-kept-\(count).md") { count += 1 }
+    try fm.moveItem(atPath: source, toPath: "\(stem)-kept-\(count).md")
+    return []
 }
 
 /// The put-aside folder `path` is, or is in.

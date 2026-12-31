@@ -92,7 +92,7 @@ struct ReorganizeSheet: View {
             row("Not followed", short(one.folder) + ". " + one.why, mood: Tone.warn)
         }
         if !model.held.isEmpty {
-            row("Waits", "Another folder that stays still has history under the new name of these.", mood: Tone.warn)
+            row("Waits", "The new name of these holds the history of a folder that stayed or went missing.", mood: Tone.warn)
             MonoBox(lines: model.held.prefix(4).map(short), more: max(model.held.count - 4, 0))
         }
         if !model.joining.isEmpty {

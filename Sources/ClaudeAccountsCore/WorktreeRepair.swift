@@ -114,14 +114,23 @@ func projectWorktrees(in folder: String, git: GitRunner) -> [String] {
 /// Tells every repository in `folder`, which has just moved, where it and its worktrees are. Nil when done;
 /// otherwise the commands to run by hand.
 func repairRepositories(in folder: String, mapping: PathMapping, git: GitRunner) -> String? {
-    let commands = linkedRepositories(in: folder, mapping: mapping).compactMap { repository -> String? in
-        let url = URL(fileURLWithPath: repository, isDirectory: true)
-        // One deleted by hand is still listed, and naming it makes git fail.
-        let inner = worktreePaths(of: url, git: git)
-            .map { mapping.map($0) ?? $0 }
-            // One beside the repository, moved with it, needs telling as much as one inside.
-            .filter { $0 != repository && FileManager.default.fileExists(atPath: $0) }
-        return repairWorktrees(at: url, worktrees: inner, git: git)
-    }
+    repairRepositories(in: [folder], mapping: mapping, git: git)
+}
+
+/// The same for many folders moved at once. Every list is read before anything is repaired: a repaired one already
+/// gives new paths, and where one folder took another's old place those would be mapped a second time.
+func repairRepositories(in folders: [String], mapping: PathMapping, git: GitRunner) -> String? {
+    var seen: Set<String> = []
+    let jobs = folders.flatMap { linkedRepositories(in: $0, mapping: mapping) }.filter { seen.insert($0).inserted }
+        .map { repository -> (url: URL, worktrees: [String]) in
+            let url = URL(fileURLWithPath: repository, isDirectory: true)
+            // One deleted by hand is still listed, and naming it makes git fail. One beside the repository, moved
+            // with it, needs telling as much as one inside.
+            let others = worktreePaths(of: url, git: git)
+                .map { mapping.map($0) ?? $0 }
+                .filter { $0 != repository && FileManager.default.fileExists(atPath: $0) }
+            return (url, others)
+        }
+    let commands = jobs.compactMap { repairWorktrees(at: $0.url, worktrees: $0.worktrees, git: git) }
     return commands.isEmpty ? nil : commands.joined(separator: "\n")
 }

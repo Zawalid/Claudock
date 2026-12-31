@@ -22,18 +22,33 @@ public func planReorganize(
         guard case .moved(let new, _) = one.fate, !leftOut(one.folder.path) else { continue }
         moving[one.folder.path] = (new, one.folder)
     }
-    // One that stays keeps its history where it is, so nothing else can be brought to that name. A folder that is
-    // gone is different: nothing is at its path, so what comes there joins its history.
+    // One that stays keeps its history where it is, so nothing else can be brought under a name it is filed by. So
+    // does one that was there when noted and is missing now: it is another project. One already missing then is
+    // different: what comes to its path joins its history.
     var held: [String] = []
+    // What moved along with a folder that waits, waits with it.
+    func waits(_ path: String) -> Bool {
+        if case .moved(_, let parent?) = fates[path] { return held.contains(parent) || waits(parent) }
+        return false
+    }
     var settled = false
     while !settled {
         settled = true
-        let staying = Set(followed.filter {
-            $0.fate != .unchanged && $0.fate != .gone && moving[$0.folder.path] == nil
-        }.map(\.folder.path))
-        for (old, move) in moving where staying.contains(move.new) {
+        let staying = Set(followed.filter { one in
+            guard moving[one.folder.path] == nil else { return false }
+            switch one.fate {
+            case .unchanged: return false
+            case .gone: return one.folder.number != nil && !(one.folder.conversations.isEmpty && one.folder.memory.isEmpty)
+            case .moved, .refused: return true
+            }
+        }.map { encodedFolderName($0.folder.path).lowercased() })
+        for (old, move) in moving where staying.contains(encodedFolderName(move.new).lowercased()) {
             moving[old] = nil
             held.append(old)
+            settled = false
+        }
+        for old in Array(moving.keys) where waits(old) {
+            moving[old] = nil
             settled = false
         }
     }

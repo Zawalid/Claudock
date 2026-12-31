@@ -282,6 +282,7 @@ extension AppModel {
         let world = renameWorld
         var outcome: RenameOutcome?
         var putBack: RenameRequest?
+        var stayed: [String] = []
         var many: [RenameRequest]?
         var failure: String?
         let refused = await writeGate.perform("Undoing a rename") { [self] in
@@ -294,7 +295,7 @@ extension AppModel {
                 }
                 if interrupted {
                     many = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.batch
-                    putBack = try await Self.putBack(stamp: stamp, in: world)
+                    (putBack, stayed) = try await Self.putBack(stamp: stamp, in: world)
                 } else {
                     outcome = try await Self.takeBack(stamp: stamp, in: world)
                 }
@@ -308,6 +309,9 @@ extension AppModel {
             // Many stopped part way have moved no preference yet, unless it was their undo that stopped.
             if let many { reopenReorganization(stamp, many) } else { movePreferredAccount(from: putBack.new, to: putBack.old) }
             await afterRename()
+            if !stayed.isEmpty {
+                workspace.safety.problem = "Put back, except these, newer conversations having their names: \(stayed.joined(separator: ", "))"
+            }
             notify("Put back")
         } else {
             // A failure stays on the Activity page: a passing message would cut it short.
@@ -328,9 +332,9 @@ extension AppModel {
     }
 
     @concurrent
-    private nonisolated static func putBack(stamp: String, in world: RenameWorld) async throws -> RenameRequest? {
+    private nonisolated static func putBack(stamp: String, in world: RenameWorld) async throws -> (RenameRequest?, [String]) {
         let request = renameRecords(in: world.supportDir).first { $0.stamp == stamp }?.request
-        try ClaudeAccountsCore.putBack(stamp: stamp, world: world)
-        return request
+        let stayed = try ClaudeAccountsCore.putBack(stamp: stamp, world: world)
+        return (request, stayed)
     }
 }
