@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Reorganize your folders. Press Reorganize folders on the Projects page before you move anything: Claudock notes where
+  every folder is and copies Claude's history. Move and rename them as you like, press Check, then Reconnect all. One
+  step, one undo. Copy instructions for Claude gives you the rules to paste into the session that does the moving.
+  Folders have to be moved, not copied, and stay on the same disk.
+
 ## [0.7.0] - 2026-12-29
 
 - Choose when a limit warning comes: at 75, 80, 90 or 95 percent, in Settings, Notifications. 90 stays the default.

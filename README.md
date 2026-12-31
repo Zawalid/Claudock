@@ -80,6 +80,12 @@ Claude files conversations, memory and settings under a folder's path, so a rena
 
 <img src="assets/readme/rename.png" width="860" alt="The Rename folder dialog listing the conversations, memory notes and settings that come along">
 
+## Reorganize all your folders at once
+
+Press Reorganize folders first. Claudock notes where every folder is and copies Claude's history. Then move and rename
+what you like, press Check to see where everything went, and Reconnect all. One undo takes Claude's records back. Move
+the folders, do not copy them, and keep them on the same disk.
+
 ## And the rest of your setup
 
 - **Library:** skills, agents, plugins, MCP servers and instructions in one place, which of them your conversations never use, and [Add from GitHub](GUIDE.md#add-from-github).
@@ -93,8 +99,8 @@ Claudock works on the files Claude keeps, so it is worth knowing which:
 - a small launcher app per extra account in `~/Applications`
 - `~/.zshrc`, only the block of account commands, when you ask for it
 - each account's Claude Code `settings.json`, only when you switch a skill or plugin, add a plugin from GitHub or change how long conversations are kept
-- a project's folder and the places Claude wrote down its path, only when you rename it from Claudock
-- its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings, backups of what it changed, and under `cache/` what it last read from your conversations (their first line, counts and token numbers, readable only by you; delete it at any time)
+- a project's folder and the places Claude wrote down its path, only when you rename, reconnect or reorganize it from Claudock
+- its own folder, `~/Library/Application Support/ClaudeAccounts`, with the account list, settings, backups of what it changed, and under `cache/` what it last read from your conversations (their first line, counts and token numbers, readable only by you; delete it at any time); Reorganize folders keeps its copy of Claude's history under `reorganize/`
 
 It refuses to write into an account that is open, backs up what it replaces, and moves what it removes to the Trash. Still, this is young software: use Back up now before your first changes.
 
