@@ -22,9 +22,12 @@ public enum RenameRefusal: Error, Equatable, LocalizedError {
     case unfinished
     case renamedSince(String)
     case interrupted(String)
+    case usedSinceMoved(String)
 
     public var errorDescription: String? {
         switch self {
+        case .usedSinceMoved(let path):
+            "\(path) was used since the folder moved there, and that cannot be told from what was there before. Nothing of it was changed."
         case .badName:
             "That is not a folder name. Use a name without / or :, other than . and .."
         case .nameTaken:

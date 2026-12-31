@@ -7,6 +7,8 @@ public struct FolderMove: Codable, Equatable, Sendable {
     public var to: String
     /// The destination already exists, so the two are merged.
     public var merges: Bool
+    /// The names that move, when the rest of the folder belongs to something else now at that path.
+    public var only: [String]? = nil
 }
 
 public struct RenamePlan: Equatable, Sendable {
@@ -28,6 +30,10 @@ public struct RenamePlan: Equatable, Sendable {
     public var holdingApps: [String]
     /// Memory notes that both folders have under one name: reconnecting keeps the incoming one under another.
     public var clashingNotes: [String] = []
+    /// Every folder of a reorganization. Empty for one folder.
+    public var batch: [RenameRequest] = []
+    /// Conversations made at a path another folder has taken since, which stay.
+    public var strangers: Set<String> = []
 }
 
 public func planRename(_ request: RenameRequest, in world: RenameWorld, git: GitRunner = systemGit) throws -> RenamePlan {
@@ -151,7 +157,7 @@ public func planRename(_ request: RenameRequest, in world: RenameWorld, git: Git
     )
 }
 
-private func clashingNotes(_ incoming: String, _ kept: String) -> [String] {
+func clashingNotes(_ incoming: String, _ kept: String) -> [String] {
     let fm = FileManager.default
     return ((try? fm.subpathsOfDirectory(atPath: incoming)) ?? []).filter { name in
         var isDirectory: ObjCBool = false
@@ -179,6 +185,7 @@ public func renameBlockers(
         .map { .app(accountId: $0.id) }
     var folders = [plan.request.old] + plan.worktrees
     if plan.request.kind == .reconnect { folders.append(plan.request.new) }
+    folders += plan.batch.flatMap { [$0.old, $0.new] }
     for session in findRunningSessions(accounts: world.accounts, home: world.home, processes: processes) {
         let cwd = session.record.cwd
         guard folders.contains(where: { isFolder(cwd, orInside: $0) || isFolder(realPath(cwd), orInside: realPath($0)) }) else { continue }
@@ -274,7 +281,7 @@ private func memoryNotes(in folder: String) -> Int {
 
 /// What to look for in a file's bytes before reading it as JSON: each old path, as it is, from `~`, and with its
 /// slashes escaped.
-private struct Needles {
+struct Needles {
     var list: [Data]
 
     init(_ mapping: PathMapping) {
@@ -290,14 +297,15 @@ private struct Needles {
 }
 
 /// A JSON Lines file with each line's matching values renamed. A line that is not JSON is left as it is.
-func rewritingLines(_ data: Data, _ mapping: PathMapping) -> (data: Data, changed: Int) {
+func rewritingLines(_ data: Data, _ mapping: PathMapping, skipping: Set<String> = []) -> (data: Data, changed: Int) {
     var out = Data()
     var changed = 0
     var start = data.startIndex
     while start < data.endIndex {
         let stop = data[start...].firstIndex(of: 0x0A) ?? data.endIndex
         let line = Data(data[start..<stop])
-        if let text = try? JSONText(line) {
+        let skipped = !skipping.isEmpty && (parseLine(line)?["sessionId"] as? String).map(skipping.contains) == true
+        if !skipped, let text = try? JSONText(line) {
             let result = text.rewriting(mapping, collisions: .replaceExisting)
             out.append(result.data)
             changed += result.changed
@@ -311,7 +319,7 @@ func rewritingLines(_ data: Data, _ mapping: PathMapping) -> (data: Data, change
 }
 
 /// The permission rules, in every settings file that has them, with the old folder inside a longer pattern.
-private func permissionRules(naming old: String, mapping: PathMapping, project: String, world: RenameWorld) -> [String] {
+func permissionRules(naming old: String, mapping: PathMapping, project: String, world: RenameWorld) -> [String] {
     func object(_ path: String) -> [String: Any]? {
         (try? Data(contentsOf: URL(fileURLWithPath: path))).flatMap(parseLine)
     }

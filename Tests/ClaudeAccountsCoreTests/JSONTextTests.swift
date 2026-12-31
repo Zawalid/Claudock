@@ -88,3 +88,29 @@ private let indented = """
     let after = try JSONText(Data(#"{"a":"/u/me/p/old/\ud83d\ude00"}"#.utf8)).rewriting(mapping, collisions: .replaceExisting)
     #expect(text(after.data) == "{\"a\":\"/u/me/p/new/\u{1F600}\"}")
 }
+
+@Test func keysThatTradeNamesBothMove() throws {
+    let swap = PathMapping(pairs: [.init(old: "/u/a", new: "/u/b"), .init(old: "/u/b", new: "/u/a")], home: "/h")
+    let before = Data(#"{"projects":{"/u/a":{"n":1},"/u/b":{"n":2}}}"#.utf8)
+    for collisions in [KeyCollision.keepExisting, .replaceExisting] {
+        let after = try JSONText(before).rewriting(swap, collisions: collisions)
+        #expect(String(decoding: after.data, as: UTF8.self) == #"{"projects":{"/u/b":{"n":1},"/u/a":{"n":2}}}"#)
+        #expect(after.removed == [] && after.skipped == [])
+    }
+}
+
+@Test func aKeyWhoseNewNameIsBeingVacatedIsNotACollision() throws {
+    let chain = PathMapping(pairs: [.init(old: "/u/a", new: "/u/b"), .init(old: "/u/b", new: "/u/c")], home: "/h")
+    let before = Data(#"{"/u/a":1,"/u/b":2}"#.utf8)
+    let after = try JSONText(before).rewriting(chain, collisions: .replaceExisting)
+    #expect(String(decoding: after.data, as: UTF8.self) == #"{"/u/b":1,"/u/c":2}"#)
+    #expect(after.removed == [])
+}
+
+@Test func aMemberLeftBecauseItsNameIsTakenIsSaid() throws {
+    let one = PathMapping(pairs: [.init(old: "/u/a", new: "/u/b")], home: "/h")
+    let before = Data(#"{"projects":{"/u/a":{"n":1},"/u/b":{"n":2}}}"#.utf8)
+    let after = try JSONText(before).rewriting(one, collisions: .keepExisting)
+    #expect(after.data == before)
+    #expect(after.skipped == [RemovedMember(path: ["projects"], key: "/u/b", raw: #"{"n":1}"#)])
+}

@@ -26,6 +26,8 @@ public struct RenameRecord: Codable, Equatable, Sendable {
     /// Kept to walk the steps back.
     public var mapping: PathMapping
     public var worktrees: [String]
+    /// Every folder, when many were reconnected at once.
+    public var batch: [RenameRequest]? = nil
     /// What was left for the person to do, kept so that Activity can still say it.
     public var leftBehind: [String]? = nil
     public var gitProblem: String? = nil
@@ -63,13 +65,13 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
         session: session, mapping: plan.mapping,
         record: RenameRecord(
             stamp: session.stamp, date: now, request: plan.request, state: .running, steps: [],
-            mapping: plan.mapping, worktrees: plan.worktrees
+            mapping: plan.mapping, worktrees: plan.worktrees, batch: plan.batch.isEmpty ? nil : plan.batch
         )
     )
     var kept: [String] = []
     do {
         try run.save()
-        kept = try run.perform(plan)
+        kept = try plan.batch.isEmpty ? run.perform(plan) : run.performBatch(plan)
     } catch {
         let left = walkBack(run.record.steps, mapping: plan.mapping, collisions: collisions)
         // Nothing left to do: the record is not listed, and its copies stay.
@@ -77,8 +79,11 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
         throw RenameFailure(reason: error.localizedDescription, left: left, copies: session.directory.path)
     }
 
-    let gitProblem = repairRepositories(in: plan.request.new, mapping: plan.mapping, git: git)
-    let left = leftovers(plan, world: world)
+    let folders = plan.batch.isEmpty ? [plan.request.new] : plan.batch.map(\.new)
+    let problems = folders.compactMap { repairRepositories(in: $0, mapping: plan.mapping, git: git) }
+    let gitProblem = problems.isEmpty ? nil : Set(problems).sorted().joined(separator: "\n")
+    // With many, a new path can be another's old one, so only what was put aside and left is looked for.
+    let left = plan.batch.isEmpty ? leftovers(plan, world: world) : leftAside(plan)
     run.record.state = .done
     run.record.leftBehind = left.isEmpty ? nil : left
     run.record.gitProblem = gitProblem
@@ -90,7 +95,7 @@ public func performRename(_ plan: RenamePlan, world: RenameWorld, now: Date = Da
 func checkNothingStopped(_ request: RenameRequest, world: RenameWorld) throws {
     func overlap(_ one: String, _ other: String) -> Bool { isFolder(one, orInside: other) || isFolder(other, orInside: one) }
     for record in renameRecords(in: world.supportDir) where record.state == .running {
-        let theirs = [record.request.old, record.request.new]
+        let theirs = (record.batch ?? [record.request]).flatMap { [$0.old, $0.new] }
         if [request.old, request.new].contains(where: { path in theirs.contains { overlap(path, $0) } }) {
             throw RenameRefusal.interrupted((record.request.old as NSString).lastPathComponent)
         }
@@ -108,11 +113,13 @@ private func undoable(_ stamp: String, world: RenameWorld) throws -> RenameRecor
     case .running: throw RenameRefusal.unfinished
     case .done: break
     }
-    try checkNothingStopped(record.request, world: world)
-    let renamed = records.contains {
-        $0.state == .done && ($0.date, $0.stamp) > (record.date, record.stamp) && isFolder(record.request.new, orInside: $0.request.old)
+    let moved = record.batch ?? [record.request]
+    for request in moved { try checkNothingStopped(request, world: world) }
+    let later = records.filter { $0.state == .done && ($0.date, $0.stamp) > (record.date, record.stamp) }
+        .flatMap { $0.batch ?? [$0.request] }
+    if let request = moved.first(where: { one in later.contains { isFolder(one.new, orInside: $0.old) } }) {
+        throw RenameRefusal.renamedSince(request.new)
     }
-    if renamed { throw RenameRefusal.renamedSince(record.request.new) }
     return record
 }
 
@@ -129,7 +136,7 @@ public func undoPlan(stamp: String, world: RenameWorld, git: GitRunner = systemG
 public func undoRename(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws -> RenameOutcome {
     var record = try undoable(stamp, world: world)
     if record.request.kind == .reconnect {
-        let left = walkBack(record.steps, mapping: record.mapping, collisions: .keepExisting)
+        let left = walkBack(record.steps, mapping: record.mapping, collisions: .keepExisting, reportingTaken: true)
         guard left.isEmpty else {
             throw RenameFailure(reason: "The reconnect could not be fully undone", left: left,
                                 copies: recordURL(world.supportDir, stamp).deletingLastPathComponent().path)
@@ -198,12 +205,14 @@ private func takingBack(_ record: RenameRecord, world: RenameWorld) -> RenamePla
         default: nil
         }
     }
-    return RenamePlan(
+    var plan = RenamePlan(
         request: RenameRequest(kind: .reconnect, old: record.request.new, new: record.request.old),
         mapping: record.mapping.reversed, moves: [], files: files, histories: [], transcripts: [], conversations: 0,
         memoryNotes: 0, worktrees: record.worktrees, rulesLeft: [],
         holdingApps: world.dataFolders.filter { data in files.contains { isFolder($0, orInside: realPath(data.path)) } }.map(\.account)
     )
+    plan.batch = record.batch ?? []
+    return plan
 }
 
 public func putBack(stamp: String, world: RenameWorld, git: GitRunner = systemGit) throws {
@@ -315,10 +324,12 @@ struct RenameRun {
     mutating func rewrite(_ file: String, collisions: KeyCollision) throws {
         let target = realPath(file)
         var removed: [RemovedMember] = []
+        var skipped: [RemovedMember] = []
         let mapping = self.mapping
         func text(_ data: Data) throws -> Data {
             let result = try JSONText(data).rewriting(mapping, collisions: collisions)
             removed = result.removed
+            skipped = result.skipped
             return result.data
         }
         let before = try Data(contentsOf: URL(fileURLWithPath: target))
@@ -335,18 +346,14 @@ struct RenameRun {
         case .replaceExisting:
             for member in removed where member.path == ["projects"] { try union(member.raw, into: member.key, in: target) }
         case .keepExisting:
-            let text = try JSONText(try Data(contentsOf: URL(fileURLWithPath: target)))
-            for member in text.members(at: ["projects"]) ?? [] {
-                guard let new = mapping.map(member.key), text.value(at: ["projects", new]) != nil else { continue }
-                try union(member.raw, into: new, in: target)
-            }
+            for member in skipped where member.path == ["projects"] { try union(member.raw, into: member.key, in: target) }
         }
     }
 
-    mutating func rewriteLines(_ file: String) throws {
+    mutating func rewriteLines(_ file: String, skipping: Set<String> = []) throws {
         let target = realPath(file)
         try note(.rewrote(file: target, backup: try session.copy(URL(fileURLWithPath: target))))
-        try rewriteFile(target) { rewritingLines($0, mapping).data }
+        try rewriteFile(target) { rewritingLines($0, mapping, skipping: skipping).data }
     }
 }
 
@@ -395,7 +402,8 @@ private func replace(_ url: URL, with data: Data, ifStill before: Data) throws -
 // MARK: - Putting back
 
 /// Walks the steps backwards. Returns what could not be put back; a step that was never done is not one.
-func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollision) -> [String] {
+/// `reportingTaken` is for undoing what was all done: a name taken since is then something new, to be said.
+func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollision, reportingTaken: Bool = false) -> [String] {
     let fm = FileManager.default
     var left: [String] = []
     let back = mapping.reversed
@@ -411,6 +419,8 @@ func walkBack(_ steps: [RenameStep], mapping: PathMapping, collisions: KeyCollis
                 if fm.fileExists(atPath: to), !fm.fileExists(atPath: from) {
                     try fm.createDirectory(atPath: (from as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
                     try fm.moveItem(atPath: to, toPath: from)
+                } else if reportingTaken, fm.fileExists(atPath: to), !isSameItem(from, to) {
+                    left.append(to)
                 }
             case .appended(let file, let line):
                 if let now = located(file) { try takeBack(line, from: now, mapping: mapping) }

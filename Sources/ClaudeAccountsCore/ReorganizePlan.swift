@@ -1,0 +1,162 @@
+import Foundation
+
+// One plan for every folder that was moved. It is a reconnect of many at once: the paths are mapped in one pass, so
+// that names that are traded or reused come out right.
+
+/// What reconnecting the moved folders would change. `leaving` are old paths the person left out; what moved along
+/// with one is left out too. An empty `batch` means there is nothing to do.
+public func planReorganize(
+    _ notes: Preparation, leaving: Set<String> = [], in world: RenameWorld, git: GitRunner = systemGit
+) throws -> RenamePlan {
+    let fm = FileManager.default
+    let followed = followFolders(notes, in: world)
+    var moving: [String: (new: String, folder: NotedFolder)] = [:]
+    for one in followed {
+        guard case .moved(let new, let parent) = one.fate, !leaving.contains(one.folder.path),
+              parent.map({ !leaving.contains($0) }) ?? true else { continue }
+        moving[one.folder.path] = (new, one.folder)
+    }
+    // One that stays keeps its history where it is, so nothing else can be brought to that name.
+    var settled = false
+    while !settled {
+        settled = true
+        let staying = Set(followed.filter { $0.fate != .unchanged && moving[$0.folder.path] == nil }.map(\.folder.path))
+        for (old, move) in moving where staying.contains(move.new) {
+            moving[old] = nil
+            settled = false
+        }
+    }
+    let olds = moving.keys.sorted()
+    let batch = olds.map { RenameRequest(kind: .reconnect, old: $0, new: moving[$0]!.new) }
+    for request in batch { try checkNothingStopped(request, world: world) }
+
+    var pairs = batch.map { PathMapping.Pair(old: $0.old, new: $0.new) }
+    // A noted folder inside a moved one that does not move with it keeps its own path.
+    for one in followed where moving[one.folder.path] == nil {
+        let path = one.folder.path
+        if olds.contains(where: { path.hasPrefix($0 + "/") }) { pairs.append(.init(old: path, new: path)) }
+    }
+    let folders = PathMapping(pairs: pairs, home: world.home.path)
+
+    var moves: [FolderMove] = []
+    var transcripts: [String] = []
+    var strangers: Set<String> = []
+    var notesCount = 0
+    var clashing: [String] = []
+    let noted = Dictionary(notes.folders.map { (encodedFolderName($0.path), $0) }, uniquingKeysWith: { first, _ in first })
+    for store in world.projectStores {
+        let vacated = Set(olds.map { store + "/" + encodedFolderName($0) })
+        for name in ((try? fm.contentsOfDirectory(atPath: store)) ?? []).sorted() {
+            let from = store + "/" + name
+            let files = ((try? fm.contentsOfDirectory(atPath: from)) ?? []).filter { $0.hasSuffix(".jsonl") }.sorted()
+            let recorded = files.map { (file: $0, folder: recordedFolder(of: URL(fileURLWithPath: from + "/" + $0))) }
+            let folder: NotedFolder
+            let old: String
+            let new: String
+            if let known = noted[name] {
+                guard let move = moving[known.path] else { continue }
+                (folder, old, new) = (move.folder, known.path, move.new)
+            } else {
+                // Made since the notes, in a folder that was inside a moved one and is not there any more.
+                guard let cwd = recorded.compactMap(\.folder).first, encodedFolderName(cwd) == name,
+                      !fm.fileExists(atPath: cwd), let mapped = folders.map(cwd), mapped != cwd else { continue }
+                (folder, old, new) = (NotedFolder(path: cwd, conversations: [], memory: []), cwd, mapped)
+            }
+            let known = Set(folder.conversations)
+            let others = recorded.filter {
+                !known.contains(String($0.file.dropLast(6))) && $0.folder == old && fm.fileExists(atPath: old)
+            }.map { String($0.file.dropLast(6)) }
+            strangers.formUnion(others)
+            var only: [String]?
+            if !others.isEmpty {
+                only = folder.conversations.flatMap { [$0 + ".jsonl", $0] } + folder.memory.map { "memory/" + $0 }
+                only = only?.filter { fm.fileExists(atPath: from + "/" + $0) }
+            }
+            let coming = files.filter { !others.contains(String($0.dropLast(6))) }
+            transcripts += coming.map { from + "/" + $0 }
+            notesCount += ((try? fm.contentsOfDirectory(atPath: from + "/memory")) ?? [])
+                .filter { $0.hasSuffix(".md") && $0 != "MEMORY.md" && (only?.contains("memory/" + $0) ?? true) }.count
+            let to = store + "/" + encodedFolderName(new)
+            guard from != to else { continue }
+            let merges = fm.fileExists(atPath: to) && !isSameItem(from, to) && !vacated.contains(to)
+            if merges { clashing += clashingNotes(from + "/memory", to + "/memory") }
+            moves.append(FolderMove(from: from, to: to, merges: merges, only: only))
+        }
+    }
+
+    // The same conversation folders, however a config folder reaches them.
+    for move in moves {
+        for config in world.configFolders {
+            let store = (move.from as NSString).deletingLastPathComponent
+            guard realPath(config.path + "/projects") == store else { continue }
+            let pair = PathMapping.Pair(old: config.path + "/projects/" + (move.from as NSString).lastPathComponent,
+                                        new: config.path + "/projects/" + (move.to as NSString).lastPathComponent)
+            if !pairs.contains(where: { $0.old == pair.old }) { pairs.append(pair) }
+            if !pairs.contains(where: { $0.old == move.from }) { pairs.append(.init(old: move.from, new: move.to)) }
+        }
+    }
+    let mapping = PathMapping(pairs: pairs, home: world.home.path)
+
+    let needles = Needles(mapping)
+    var files: [String] = []
+    var holding: [String] = []
+    func add(_ path: String) throws -> Bool {
+        guard !files.contains(path), fm.fileExists(atPath: path) else { return false }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { throw RenameRefusal.unreadable(path) }
+        guard needles.appear(in: data) else { return false }
+        guard let text = try? JSONText(data) else { throw RenameRefusal.unreadable(path) }
+        let id = parseLine(data)?["cliSessionId"] as? String
+        if let id, strangers.contains(id) { return false }
+        guard text.rewriting(mapping, collisions: .keepExisting).changed > 0 else { return false }
+        files.append(path)
+        return true
+    }
+    for config in world.configFolders {
+        for path in [config.settings, config.path + "/settings.json", config.path + "/plugins/installed_plugins.json"] {
+            _ = try add(path)
+        }
+    }
+    for request in batch {
+        for name in ["/.claude/settings.json", "/.claude/settings.local.json", "/.mcp.json"] { _ = try add(request.new + name) }
+    }
+    for move in moves {
+        for name in ((try? fm.subpathsOfDirectory(atPath: move.from)) ?? []).sorted()
+        where name.hasSuffix(".json") && !name.hasPrefix("memory/") {
+            _ = try add(move.from + "/" + name)
+        }
+    }
+    for data in world.dataFolders {
+        var holdsAny = false
+        for path in world.appFiles(in: data.path) where try add(path) { holdsAny = true }
+        if holdsAny { holding.append(data.account) }
+    }
+
+    var histories: [String] = []
+    var seen: Set<String> = []
+    for config in world.configFolders {
+        let path = config.path + "/history.jsonl"
+        guard seen.insert(realPath(path)).inserted, fm.fileExists(atPath: path) else { continue }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { throw RenameRefusal.unreadable(path) }
+        if needles.appear(in: data), rewritingLines(data, mapping, skipping: strangers).changed > 0 { histories.append(path) }
+    }
+
+    // What moved along with a parent is found through it.
+    let tops = batch.filter { request in !olds.contains { request.old.hasPrefix($0 + "/") } }
+    var worktrees: [String] = []
+    var rules: [String] = []
+    for request in tops {
+        worktrees += projectWorktrees(in: request.new, git: git).filter { !worktrees.contains($0) }
+        rules += permissionRules(naming: request.old, mapping: mapping, project: request.new, world: world)
+            .filter { !rules.contains($0) }
+    }
+
+    var plan = RenamePlan(
+        request: batch.first ?? RenameRequest(kind: .reconnect, old: world.home.path, new: world.home.path),
+        mapping: mapping, moves: moves, files: files, histories: histories, transcripts: transcripts,
+        conversations: transcripts.count, memoryNotes: notesCount, worktrees: worktrees,
+        rulesLeft: rules, holdingApps: holding, clashingNotes: clashing.sorted()
+    )
+    plan.batch = batch
+    plan.strangers = strangers
+    return plan
+}

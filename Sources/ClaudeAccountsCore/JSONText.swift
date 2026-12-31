@@ -69,9 +69,10 @@ struct JSONText {
 
     func rewriting(
         _ mapping: PathMapping, collisions: KeyCollision, only: [Place]? = nil
-    ) -> (data: Data, changed: Int, removed: [RemovedMember], places: [Place]) {
+    ) -> (data: Data, changed: Int, removed: [RemovedMember], places: [Place], skipped: [RemovedMember]) {
         var edits: [(range: Range<Int>, text: [UInt8])] = []
         var removed: [RemovedMember] = []
+        var skipped: [RemovedMember] = []
         var places: [Place] = []
         var changed = 0
         // With `only`, each place may be changed as many times as it was written.
@@ -101,8 +102,10 @@ struct JSONText {
                 var dropped: Set<Int> = []
                 var untouched: Set<Int> = []
                 for (index, member) in members.enumerated() {
+                    // One that is itself being renamed leaves its name free, as when two folders trade names.
                     guard only == nil, let new = mapping.map(member.key),
-                          let taken = members.firstIndex(where: { $0.key == new }), taken != index
+                          let taken = members.firstIndex(where: { $0.key == new }), taken != index,
+                          mapping.map(members[taken].key).map({ $0 == members[taken].key }) ?? true
                     else { continue }
                     switch collisions {
                     case .replaceExisting:
@@ -110,6 +113,7 @@ struct JSONText {
                         removed.append(RemovedMember(path: path, key: new, raw: text(members[taken].value.range)))
                     case .keepExisting:
                         untouched.insert(index)
+                        skipped.append(RemovedMember(path: path, key: new, raw: text(member.value.range)))
                     }
                 }
                 edits += removals(of: dropped, in: members.map { $0.keyRange.lowerBound..<$0.value.range.upperBound }).map { ($0, []) }
@@ -135,7 +139,7 @@ struct JSONText {
             out.replaceSubrange(edit.range, with: edit.text)
         }
         // A replaced member counts once, as the renamed key.
-        return (Data(out), changed - removed.count, removed, places)
+        return (Data(out), changed - removed.count, removed, places, skipped)
     }
 
     // MARK: Looking
