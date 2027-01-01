@@ -385,7 +385,7 @@ struct RenameRun {
         let url = URL(fileURLWithPath: transcript)
         guard let folder = recordedFolder(of: url).flatMap(mapping.map) else { return }
         let id = url.deletingPathExtension().lastPathComponent
-        try append(relocationLine(folder, id: id), to: transcript)
+        try keepingDate(of: transcript) { try append(relocationLine(folder, id: id), to: transcript) }
     }
 
     mutating func append(_ line: String, to file: String) throws {
@@ -448,6 +448,15 @@ extension KeyCollision {
 func relocationLine(_ folder: String, id: String) -> String {
     let quoted = { String(decoding: JSONText.encoded($0), as: UTF8.self) }
     return "{\"type\":\"relocated\",\"relocatedCwd\":\(quoted(folder)),\"sessionId\":\(quoted(id))}\n"
+}
+
+/// Runs `work` and puts the file's date back. A conversation told where it is now was not carried on, and lists of
+/// recent ones go by that date.
+private func keepingDate(of file: String, _ work: () throws -> Void) throws {
+    let date = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate]
+    try work()
+    // A date that cannot be put back is no reason to stop part way.
+    if let date { try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file) }
 }
 
 /// Replaces a file's content with what `transform` makes of it, keeping its permissions, and starting over when the
@@ -525,7 +534,7 @@ func walkBack(
                 }
             case .appended(let file, let line):
                 path = file
-                if fm.fileExists(atPath: file) { try takeBack(line, from: file, mapping: mapping) }
+                if fm.fileExists(atPath: file) { try keepingDate(of: file) { try takeBack(line, from: file, mapping: mapping) } }
             case .rewrote(let file, let backup):
                 path = file
                 if fm.fileExists(atPath: file) { try restore(file, from: backup, mapping: mapping, collisions: collisions) }

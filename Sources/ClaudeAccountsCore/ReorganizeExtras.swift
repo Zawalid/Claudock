@@ -129,6 +129,7 @@ public func moveInstructions(_ notes: Preparation, home: URL) -> String {
     - Move and rename with mv, on the same disk. Do not copy, clone again, delete or merge any folder.
     - Run from \(root) itself. Do not move it, or the folder you are running in.
     - Do not start work inside a project you are moving.
+    - Leave ~/.claude and Claude's other data alone, history folders named after a path included. Claudock moves it.
     - Show me the new layout first, and move nothing until I say yes.
     - When you are done, list every old path and its new one.
     """

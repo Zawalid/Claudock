@@ -70,6 +70,7 @@ public func planReorganize(
     var strangerFolders: Set<String> = []
     var notesCount = 0
     var clashing: [String] = []
+    var said: [(path: String, folder: String)] = []
     let noted = Dictionary(notes.folders.map { (encodedFolderName($0.path), $0) }, uniquingKeysWith: { first, _ in first })
     for store in world.projectStores {
         let vacated = Set(olds.map { store + "/" + encodedFolderName($0) })
@@ -77,6 +78,7 @@ public func planReorganize(
             let from = store + "/" + name
             let files = ((try? fm.contentsOfDirectory(atPath: from)) ?? []).filter { $0.hasSuffix(".jsonl") }.sorted()
             let recorded = files.map { (file: $0, folder: recordedFolder(of: URL(fileURLWithPath: from + "/" + $0))) }
+            said += recorded.compactMap { one in one.folder.map { (from + "/" + one.file, $0) } }
             let folder: NotedFolder
             let old: String
             let new: String
@@ -114,6 +116,25 @@ public func planReorganize(
             let merges = fm.fileExists(atPath: to) && !isSameItem(from, to) && !vacated.contains(to)
             if merges { clashing += clashingNotes(from + "/memory", to + "/memory") }
             moves.append(FolderMove(from: from, to: to, merges: merges, only: only))
+        }
+    }
+
+    // Whoever moved the folders may have renamed their history too. It is under a new name then, which the loop above
+    // passes by, and its conversations still have to be told where they are. One noted is known by its id; another
+    // only while nothing is at the folder it names.
+    let notedComing = Set(moving.values.flatMap(\.folder.conversations))
+    let taken = Set(transcripts)
+    for one in said where !taken.contains(one.path) {
+        let id = String((one.path as NSString).lastPathComponent.dropLast(6))
+        guard !strangers.contains(id), let mapped = folders.map(one.folder), mapped != one.folder,
+              notedComing.contains(id) || !fm.fileExists(atPath: one.folder) else { continue }
+        transcripts.append(one.path)
+    }
+    for (old, move) in moving {
+        for store in world.projectStores {
+            let to = store + "/" + encodedFolderName(move.new)
+            guard !fm.fileExists(atPath: store + "/" + encodedFolderName(old)), fm.fileExists(atPath: to) else { continue }
+            notesCount += move.folder.memory.filter { $0 != "MEMORY.md" && fm.fileExists(atPath: to + "/memory/" + $0) }.count
         }
     }
 

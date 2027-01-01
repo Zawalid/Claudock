@@ -48,6 +48,7 @@ import Testing
 @Test func theInstructionsNameTheFolderAndForbidCopying() throws {
     let box = try RenameBox(); defer { box.cleanup() }
     let text = moveInstructions(try box.note(), home: box.home)
+    #expect(text.contains("Leave ~/.claude") && text.contains("Claudock moves it"))
     #expect(text.contains("~/Projects") && text.contains("mv") && text.contains("Do not copy"))
     #expect(!text.contains("—") && !text.contains("–"))
 }
