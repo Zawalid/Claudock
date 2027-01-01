@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 - Set up the sidebar on a new account. When an account lacks some of Main's sidebar folders, its Setup tab has Copy
   prompt: paste it into a Claude Code session in that account and Claude creates the folders, files the conversations
   and pins.
