@@ -104,7 +104,7 @@ public func planReorganize(
             strangers.formUnion(others)
             let to = store + "/" + encodedFolderName(new)
             // Renamed along with the folder: what has the old name now is something else's, and stays with it.
-            if movedByHand(folder, from: from, to: to) { continue }
+            if fm.fileExists(atPath: old), movedByHand(folder, from: from, to: to) { continue }
             // Another folder's history, renamed to this name by hand, is already where it belongs.
             let landed = Set(recorded.filter { one in
                 guard let cwd = one.folder, encodedFolderName(cwd).lowercased() != name.lowercased(),

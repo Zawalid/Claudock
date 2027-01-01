@@ -171,6 +171,12 @@ private func computeLayout(
         let name = group.name.lowercased()
         if destIdByName[name] == nil { destIdByName[name] = group.id }
     }
+    // One made from the setup prompt carries the name as the prompt gave it. The name as typed comes first.
+    for group in destGroups where destSectionIds.contains(group.id) {
+        let name = promptName(group.name).lowercased()
+        if destIdByName[name] == nil { destIdByName[name] = group.id }
+    }
+    func destId(_ name: String) -> String? { destIdByName[name.lowercased()] ?? destIdByName[promptName(name).lowercased()] }
     let destNameById = Dictionary(destGroups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 
     // Source names come from the groups list, restricted to groups that are manual sections (the same
@@ -187,7 +193,7 @@ private func computeLayout(
     var seenMissing = Set<String>()
     for section in sourceSections {
         let name = sourceNameById[section.id] ?? section.name
-        if destIdByName[name.lowercased()] == nil, seenMissing.insert(name.lowercased()).inserted {
+        if destId(name) == nil, seenMissing.insert(name.lowercased()).inserted {
             plan.missingSections.append(name)
         }
     }
@@ -202,7 +208,7 @@ private func computeLayout(
             plan.skippedAssignments += 1
             continue
         }
-        guard let targetId = destIdByName[name.lowercased()] else { continue }
+        guard let targetId = destId(name) else { continue }
         let existing = destAssignments[key] as? String
         if existing == targetId { continue }
         let targetName = destNameById[targetId] ?? targetId
@@ -403,6 +409,7 @@ public func sidebarSetup(from: AccountCopy, to: AccountCopy) -> SidebarSetup? {
 private func promptName(_ name: String) -> String {
     String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         .replacingOccurrences(of: "\"", with: "'").prefix(80))
+        .trimmingCharacters(in: .whitespaces)
 }
 
 private func isDesktopSessionId(_ id: String) -> Bool {

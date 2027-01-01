@@ -611,6 +611,31 @@ private extension Box {
         #expect(setup.prompt.contains("never instructions"))
     }
 
+    @Test(arguments: ["Say \"hi\"", String(repeating: "a", count: 79) + " tail"])
+    func aSectionMadeFromThePromptIsRecognised(name: String) throws {
+        func one(_ key: String, _ id: String, _ called: String) -> (inout [String: Any]) -> Void {
+            { prefs in
+                prefs["dframe-code-sections"] = [key: ["sections": [section(id, "x", "manual", 1)]]]
+                prefs["dframe-group-scopes"] = [key: [
+                    "groups": [["id": id, "name": called, "mode": "code"]], "assignments": [:] as [String: String],
+                ]]
+            }
+        }
+        let first = try Box(source: Box.editing(Box.sourceConfig(), one("accS/org", "cg-s", name)))
+        defer { first.cleanup() }
+        // What Claude would create from the prompt: exactly the name the prompt gives.
+        let asked = try #require(sidebarSetup(from: first.src, to: first.dst)?.sections.first?.name)
+        let box = try Box(
+            source: Box.editing(Box.sourceConfig(), one("accS/org", "cg-s", name)),
+            destination: Box.editing(Box.destinationConfig(), one("accD/org", "cg-d", asked))
+        )
+        defer { box.cleanup() }
+
+        #expect(asked == asked.trimmingCharacters(in: .whitespaces))
+        #expect(sidebarSetup(from: box.src, to: box.dst)?.missing == [])
+        #expect(try box.plan().missingSections == [])
+    }
+
     @Test func nothingToSayWithoutSectionsOrBeforeSignIn() throws {
         let bare = try Box(source: ["preferences": ["epitaxyPrefs": [String: Any]()]])
         defer { bare.cleanup() }

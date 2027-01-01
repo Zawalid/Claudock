@@ -121,3 +121,19 @@ private let second = "99999999-9999-4999-8999-999999999999"
     _ = try box.reconnectAll(notes)
     #expect(try box.text(box.transcript(box.sibling, id)) == before)
 }
+
+@Test func whatStayedUnderTheOldNameStillFollowsTheFolder() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    try box.write("note\n", to: box.store(box.project).appendingPathComponent("memory/early.md"))
+    let notes = try box.note()
+    // Made after the notes, then only the noted conversation was moved to the new name by hand.
+    try box.said(box.project, second)
+    let new = box.path(named: "new-name")
+    try box.shift(box.project, to: new)
+    try FileManager.default.createDirectory(at: box.store(new), withIntermediateDirectories: true)
+    try FileManager.default.moveItem(at: box.transcript(box.project, RenameBox.main), to: box.transcript(new, RenameBox.main))
+    _ = try box.reconnectAll(notes)
+    #expect(FileManager.default.fileExists(atPath: box.store(new).path + "/memory/early.md"))
+    #expect(box.at(new, second) == new)
+    #expect(box.at(new, RenameBox.main) == new)
+}
