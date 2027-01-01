@@ -120,8 +120,11 @@ func anUndoThatDiesAtAnyStepIsFinishedByPutItBack(continued: Bool) throws {
     try box.said(new, later)
     try box.write("later note\n", to: box.store(new).appendingPathComponent("memory/later.md"))
     _ = try undoRename(stamp: outcome.record.stamp, world: box.world, git: noGit)
-    #expect(FileManager.default.fileExists(atPath: box.transcript(box.project, later).path))
-    #expect(FileManager.default.fileExists(atPath: box.store(box.project).path + "/memory/later.md"))
+    // Made in the folder's new place, so it stays there and never joins the project now at the old path.
+    #expect(FileManager.default.fileExists(atPath: box.transcript(new, later).path))
+    #expect(FileManager.default.fileExists(atPath: box.store(new).path + "/memory/later.md"))
+    #expect(!FileManager.default.fileExists(atPath: box.transcript(box.project, later).path))
+    #expect(!FileManager.default.fileExists(atPath: box.store(box.project).path + "/memory/later.md"))
     #expect(box.at(box.project, fresh) == box.project && box.at(box.project, RenameBox.main) == box.project)
     #expect(try box.snapshot().keys.filter { $0.contains(".reorganizing-") } == [])
 }

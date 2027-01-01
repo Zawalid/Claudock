@@ -102,17 +102,30 @@ public func planReorganize(
                 !known.contains(String($0.file.dropLast(6))) && $0.folder == old && fm.fileExists(atPath: old)
             }.map { String($0.file.dropLast(6)) }
             strangers.formUnion(others)
+            let to = store + "/" + encodedFolderName(new)
+            // Renamed along with the folder: what has the old name now is something else's, and stays with it.
+            if movedByHand(folder, from: from, to: to) { continue }
+            // Another folder's history, renamed to this name by hand, is already where it belongs.
+            let landed = Set(recorded.filter { one in
+                guard let cwd = one.folder, encodedFolderName(cwd).lowercased() != name.lowercased(),
+                      let mapped = folders.map(cwd), mapped != cwd else { return false }
+                return encodedFolderName(mapped).lowercased() == name.lowercased()
+            }.map { String($0.file.dropLast(6)) })
             var only: [String]?
             if !others.isEmpty {
                 only = folder.conversations.flatMap { [$0 + ".jsonl", $0] } + folder.memory.map { "memory/" + $0 }
                 only = only?.filter { fm.fileExists(atPath: from + "/" + $0) }
             }
-            let coming = files.filter { !others.contains(String($0.dropLast(6))) }
+            if !landed.isEmpty {
+                // What is kept beside them is theirs too, so only this folder's own conversations move on.
+                only = folder.conversations.filter { !landed.contains($0) }
+                    .flatMap { [$0 + ".jsonl", $0] }.filter { fm.fileExists(atPath: from + "/" + $0) }
+            }
+            let coming = files.filter { !others.contains(String($0.dropLast(6))) && !landed.contains(String($0.dropLast(6))) }
             transcripts += coming.map { from + "/" + $0 }
             notesCount += ((try? fm.contentsOfDirectory(atPath: from + "/memory")) ?? [])
                 .filter { $0.hasSuffix(".md") && $0 != "MEMORY.md" && (only?.contains("memory/" + $0) ?? true) }.count
-            let to = store + "/" + encodedFolderName(new)
-            guard from != to else { continue }
+            guard from != to, only?.isEmpty != true else { continue }
             let merges = fm.fileExists(atPath: to) && !isSameItem(from, to) && !vacated.contains(to)
             if merges { clashing += clashingNotes(from + "/memory", to + "/memory") }
             moves.append(FolderMove(from: from, to: to, merges: merges, only: only))
@@ -126,7 +139,10 @@ public func planReorganize(
     let taken = Set(transcripts)
     for one in said where !taken.contains(one.path) {
         let id = String((one.path as NSString).lastPathComponent.dropLast(6))
+        // Filed under its new folder's name. One filed under any other is not history that was renamed.
+        let store = ((one.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
         guard !strangers.contains(id), let mapped = folders.map(one.folder), mapped != one.folder,
+              store.lowercased() == encodedFolderName(mapped).lowercased(),
               notedComing.contains(id) || !fm.fileExists(atPath: one.folder) else { continue }
         transcripts.append(one.path)
     }
@@ -223,4 +239,13 @@ public func planReorganize(
     plan.strangers = strangers
     plan.held = held.sorted()
     return plan
+}
+
+/// Whether `folder`'s history is already under its new name: none of what was noted is left under the old one.
+private func movedByHand(_ folder: NotedFolder, from: String, to: String) -> Bool {
+    guard from.lowercased() != to.lowercased() else { return false }
+    var noted = folder.conversations.map { "/" + $0 + ".jsonl" }
+    if noted.isEmpty { noted = folder.memory.filter { $0 != "MEMORY.md" }.map { "/memory/" + $0 } }
+    let fm = FileManager.default
+    return !noted.contains { fm.fileExists(atPath: from + $0) } && noted.contains { fm.fileExists(atPath: to + $0) }
 }

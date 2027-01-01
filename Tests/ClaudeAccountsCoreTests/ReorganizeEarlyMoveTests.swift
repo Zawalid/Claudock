@@ -63,3 +63,61 @@ private extension RenameBox {
     _ = try undoRename(stamp: outcome.record.stamp, world: box.world, git: noGit)
     #expect(try box.date(box.project, RenameBox.main) == then)
 }
+
+private let second = "99999999-9999-4999-8999-999999999999"
+
+@Test func historyAlreadyUnderAGivenUpNameIsNotMovedAgain() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let notes = try box.note()
+    let third = box.path(named: "third")
+    try box.shift(box.sibling, to: third)
+    try box.moveAlong(box.sibling, to: third)
+    try box.shift(box.project, to: box.sibling)
+    try box.moveAlong(box.project, to: box.sibling)
+    _ = try box.reconnectAll(notes)
+    #expect(box.at(box.sibling, RenameBox.main) == box.sibling)
+    #expect(box.at(third, RenameBox.other) == third)
+    #expect(!FileManager.default.fileExists(atPath: box.transcript(third, RenameBox.main).path))
+}
+
+@Test func historiesSwappedByHandStaySwapped() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let notes = try box.note()
+    let held = box.path(named: "held")
+    try box.shift(box.project, to: held)
+    try box.shift(box.sibling, to: box.project)
+    try box.shift(held, to: box.sibling)
+    try box.moveAlong(box.project, to: held)
+    try box.moveAlong(box.sibling, to: box.project)
+    try box.moveAlong(held, to: box.sibling)
+    _ = try box.reconnectAll(notes)
+    #expect(box.at(box.sibling, RenameBox.main) == box.sibling)
+    #expect(box.at(box.project, RenameBox.other) == box.project)
+}
+
+@Test func aNewProjectAtTheOldPathKeepsItsMemory() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let notes = try box.note()
+    let new = box.path(named: "new-name")
+    try box.shift(box.project, to: new)
+    try box.moveAlong(box.project, to: new)
+    try box.folder(box.project)
+    try box.said(box.project, second)
+    let index = box.store(box.project).appendingPathComponent("memory/MEMORY.md")
+    try box.write("- [Other](other.md) - belongs to the new project\n", to: index)
+    _ = try box.reconnectAll(notes)
+    #expect(try box.text(index).contains("belongs to the new project"))
+    #expect(!(try box.text(box.store(new).appendingPathComponent("memory/MEMORY.md"))).contains("new project"))
+    #expect(box.at(new, RenameBox.main) == new)
+}
+
+@Test func aConversationFiledUnderAFolderThatStayedIsNotWrittenTo() throws {
+    let box = try RenameBox(); defer { box.cleanup() }
+    let id = "55555555-5555-4555-8555-555555555555"
+    try box.write(RenameBox.line(box.project, id), to: box.transcript(box.sibling, id))
+    let notes = try box.note()
+    try box.shift(box.project, to: box.path(named: "new-name"))
+    let before = try box.text(box.transcript(box.sibling, id))
+    _ = try box.reconnectAll(notes)
+    #expect(try box.text(box.transcript(box.sibling, id)) == before)
+}

@@ -558,8 +558,9 @@ func walkBack(
             if case .moved(_, let to) = earlier { asideFolder(to) == aside } else { false }
         }), fm.fileExists(atPath: aside) {
             do {
+                // It was made in the folder's new place, so it goes back there: the old name may be another project's.
                 let home = String(aside[..<aside.range(of: ".reorganizing-", options: .backwards)!.lowerBound])
-                kept += try fold(aside, into: home).filter { !kept.contains($0) }
+                kept += try fold(aside, into: mapping.map(home) ?? home, leaving: Set(kept)).filter { !kept.contains($0) }
             } catch {
                 return ([aside], Array(steps[...index]), kept)
             }
@@ -576,18 +577,29 @@ private func isHistory(_ path: String) -> Bool {
 }
 
 /// Puts what is at `source` with what is at `target`, replacing nothing. Returns what had to stay.
-private func fold(_ source: String, into target: String) throws -> [String] {
+/// What is in `leaving` was already said to have stayed, and is not moved on.
+private func fold(_ source: String, into target: String, leaving: Set<String> = []) throws -> [String] {
+    if leaving.contains(source) { return [] }
     let fm = FileManager.default
     var sourceIsFolder: ObjCBool = false, targetIsFolder: ObjCBool = false
     guard fm.fileExists(atPath: source, isDirectory: &sourceIsFolder) else { return [] }
+    var made = false
     if !fm.fileExists(atPath: target, isDirectory: &targetIsFolder) {
-        try fm.moveItem(atPath: source, toPath: target)
-        return []
+        // Moved whole, unless something in it has to stay.
+        guard leaving.contains(where: { $0.hasPrefix(source + "/") }) else {
+            try fm.moveItem(atPath: source, toPath: target)
+            return []
+        }
+        try fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+        targetIsFolder = true
+        made = true
     }
+    // One made here and given nothing goes again; `rmdir` only removes an empty folder.
+    defer { if made { rmdir(target) } }
     if sourceIsFolder.boolValue, targetIsFolder.boolValue {
         var kept: [String] = []
         for name in try fm.contentsOfDirectory(atPath: source).sorted() {
-            kept += try fold(source + "/" + name, into: target + "/" + name)
+            kept += try fold(source + "/" + name, into: target + "/" + name, leaving: leaving)
         }
         rmdir(source)
         return kept
