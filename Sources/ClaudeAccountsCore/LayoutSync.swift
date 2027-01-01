@@ -319,3 +319,80 @@ public func applyLayoutSync(
     try backup.finish()
     try data.write(to: url, options: .atomic)
 }
+
+/// The sidebar sections of one account as another could have them. Claudock files conversations into sections
+/// but cannot create them: only Claude can, from a session in that account, which is what `prompt` asks for.
+public struct SidebarSetup: Equatable, Sendable {
+    public struct Section: Equatable, Sendable {
+        public var name: String
+        /// The conversations of this section that the account has and has not archived.
+        public var sessionIds: [String]
+    }
+
+    /// Every section of the source, in sidebar order.
+    public var sections: [Section]
+    /// Names the account has no section for.
+    public var missing: [String]
+    public var pins: [String]
+
+    public var prompt: String {
+        var lines = [
+            "Set up this account's Claude sidebar to match my other account. Use the sidebar tools "
+                + "(mcp__ccd_sidebar__*, load them with ToolSearch if needed). Change nothing else.",
+            "",
+            "1. Create these sections with create_section, in this order. One that already exists is fine.",
+            "2. File each section's conversations with move_sessions, by the ids under it, up to 100 in a call.",
+            "3. Pin the conversations under Pins with set_pinned, if there are any.",
+            "4. Tell me what was filed and what stayed where it was.",
+        ]
+        for section in sections {
+            lines += ["", "Section: \(section.name)", section.sessionIds.isEmpty ? "(none)" : section.sessionIds.joined(separator: ", ")]
+        }
+        if !pins.isEmpty { lines += ["", "Pins", pins.joined(separator: ", ")] }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// What `to` needs to have `from`'s sidebar. Reads only.
+///
+/// nil when `from` has no sections of its own to show, or either account is not signed in. An account whose
+/// config holds no sidebar yet is missing every section.
+public func sidebarSetup(from: AccountCopy, to: AccountCopy) -> SidebarSetup? {
+    guard let src = layoutKey(for: from), let dst = layoutKey(for: to),
+          let folder = resolveSessionsDir(for: to),
+          case .success(let source) = loadDesktopConfig(of: from)
+    else { return nil }
+    let here = Set(readRecords(in: folder).records.filter { !$0.isArchived }.map(\.sessionId))
+
+    func scope(_ prefs: [String: Any], _ key: String) -> [String: Any]? {
+        (prefs["dframe-group-scopes"] as? [String: Any])?[key] as? [String: Any]
+    }
+    let sourceScope = scope(source.prefs, src.key)
+    let names = Dictionary(groups(sourceScope).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    let assignments = sourceScope?["assignments"] as? [String: Any] ?? [:]
+    let sections = manualSections(source.prefs, key: src.key).map { section in
+        SidebarSetup.Section(
+            // One line each: a name is the user's own text, going into a prompt.
+            name: (names[section.id] ?? section.name).split(whereSeparator: \.isWhitespace).joined(separator: " "),
+            sessionIds: assignments.keys.sorted()
+                .filter { $0.hasPrefix("code:") && assignments[$0] as? String == section.id }
+                .map { sessionId(ofKey: $0) }
+                .filter(here.contains)
+        )
+    }
+    guard !sections.isEmpty else { return nil }
+
+    var existing = Set<String>()
+    if case .success(let destination) = loadDesktopConfig(of: to) {
+        let own = groups(scope(destination.prefs, dst.key))
+        let byId = Dictionary(own.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        existing = Set(manualSections(destination.prefs, key: dst.key).map { (byId[$0.id] ?? $0.name).lowercased() })
+    }
+    let pinned = (source.prefs["dframe-local-slice"] as? [String: Any])?["pinnedOrder"] as? [Any] ?? []
+
+    return SidebarSetup(
+        sections: sections,
+        missing: sections.map(\.name).filter { !existing.contains($0.lowercased()) },
+        pins: unique(pinned.compactMap { $0 as? String }.map { sessionId(ofKey: $0) }.filter(here.contains))
+    )
+}

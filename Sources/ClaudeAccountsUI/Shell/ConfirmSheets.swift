@@ -121,7 +121,7 @@ struct BringInSheet: View {
             if let plan {
                 ForEach(plan.refusals + plan.failures, id: \.self) { SheetNote(text: $0, kind: .warn) }
                 ForEach(plan.notes, id: \.self) { SheetNote(text: $0) }
-                if let text = plan.missingSectionsText { SheetNote(text: "\(text). The app cannot create them.") }
+                if let text = plan.missingSectionsText { SheetNote(text: "\(text). \(Brand.productName) cannot, but the account's Setup tab has a prompt that has Claude do it.") }
             }
             if applying {
                 SheetProgress(text: "Bringing them in")

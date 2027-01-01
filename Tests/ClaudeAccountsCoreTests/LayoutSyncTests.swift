@@ -510,3 +510,95 @@ private func equal(_ a: Any?, _ b: Any?) -> Bool {
         #expect(try Data(contentsOf: URL(fileURLWithPath: manifest.refreshed[0].backup)) == original)
     }
 }
+
+private extension Box {
+    /// A session record in the destination's sessions folder.
+    func record(_ id: String, archived: Bool = false) throws {
+        try Self.write(
+            ["sessionId": id, "cliSessionId": "cli-\(id)", "isArchived": archived],
+            to: URL(fileURLWithPath: dst.dataDir).appendingPathComponent("claude-code-sessions/accD/org/\(id).json")
+        )
+    }
+
+    func records() throws {
+        try record("local_1")
+        try record("local_2")
+        try record("local_3")
+        try record("local_4", archived: true)
+        try record("local_5")
+    }
+}
+
+@Suite struct SidebarSetupTests {
+    @Test func listsEverySourceSectionWithWhatTheAccountHas() throws {
+        let box = try Box()
+        defer { box.cleanup() }
+        try box.records()
+
+        let setup = try #require(sidebarSetup(from: box.src, to: box.dst))
+
+        #expect(setup.sections.map(\.name) == ["Work", "Personal", "Atlas"])
+        // local_4 is archived there, and local_5 sits in a leftover group that is not a section.
+        #expect(setup.sections.map(\.sessionIds) == [["local_1"], ["local_2"], ["local_3"]])
+        #expect(setup.missing == ["Atlas"])
+        #expect(setup.pins == ["local_2", "local_1"])
+    }
+
+    @Test func thePromptNamesEverySectionAndItsConversations() throws {
+        let box = try Box()
+        defer { box.cleanup() }
+        try box.records()
+
+        let prompt = try #require(sidebarSetup(from: box.src, to: box.dst)).prompt
+
+        #expect(prompt.contains("mcp__ccd_sidebar__"))
+        #expect(prompt.contains("Section: Work\nlocal_1\n"))
+        #expect(prompt.contains("Section: Atlas\nlocal_3\n"))
+        #expect(prompt.contains("Pins\nlocal_2, local_1"))
+        #expect(!prompt.contains("local_4") && !prompt.contains("local_9"))
+    }
+
+    @Test func aSectionWithNothingToFileIsStillCreated() throws {
+        let box = try Box()
+        defer { box.cleanup() }
+
+        let setup = try #require(sidebarSetup(from: box.src, to: box.dst))
+
+        #expect(setup.sections.map(\.name) == ["Work", "Personal", "Atlas"])
+        #expect(setup.prompt.contains("Section: Work\n(none)\n"))
+        #expect(!setup.prompt.contains("Pins\n"))
+    }
+
+    @Test func anAccountWithNoSidebarYetIsMissingEverySection() throws {
+        let box = try Box(destination: ["preferences": [String: Any]()])
+        defer { box.cleanup() }
+
+        #expect(try #require(sidebarSetup(from: box.src, to: box.dst)).missing == ["Work", "Personal", "Atlas"])
+    }
+
+    @Test func aNameCannotBreakOutOfItsLine() throws {
+        let source = Box.editing(Box.sourceConfig()) { prefs in
+            prefs["dframe-code-sections"] = ["accS/org": ["sections": [section("cg-s-work", "x", "manual", 1)]]]
+            prefs["dframe-group-scopes"] = ["accS/org": [
+                "groups": [["id": "cg-s-work", "name": "Two\nlines", "mode": "code"]], "assignments": [:],
+            ]]
+        }
+        let box = try Box(source: source)
+        defer { box.cleanup() }
+
+        #expect(try #require(sidebarSetup(from: box.src, to: box.dst)).prompt.contains("Section: Two lines\n"))
+    }
+
+    @Test func nothingToSayWithoutSectionsOrBeforeSignIn() throws {
+        let bare = try Box(source: ["preferences": ["epitaxyPrefs": [String: Any]()]])
+        defer { bare.cleanup() }
+        #expect(sidebarSetup(from: bare.src, to: bare.dst) == nil)
+
+        let box = try Box()
+        defer { box.cleanup() }
+        try FileManager.default.removeItem(
+            at: URL(fileURLWithPath: box.dst.dataDir).appendingPathComponent("claude-code-sessions")
+        )
+        #expect(sidebarSetup(from: box.src, to: box.dst) == nil)
+    }
+}

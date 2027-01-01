@@ -46,3 +46,19 @@ import ClaudeAccountsCore
         #expect(panel.includeLayout == false)
     }
 }
+
+@MainActor
+@Suite struct SidebarSetupModelTests {
+    @Test func theSetupNamesWhatTheAccountLacksAndTheMainAccountHasNone() async throws {
+        let box = try UIBox()
+        defer { box.cleanup() }
+        _ = try box.writeSectionLayouts()
+        let model = AppModel(dependencies: box.dependencies())
+        await model.refresh()
+
+        let setup = try #require(await model.sidebarSetup(of: "beta"))
+
+        #expect(setup.missing == ["Atlas"])
+        #expect(await model.sidebarSetup(of: "alpha") == nil)
+    }
+}

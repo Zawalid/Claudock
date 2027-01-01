@@ -7,6 +7,8 @@ struct AccountSetupTab: View {
     let account: AccountCopy
     let summary: AccountSummary
 
+    @State private var sidebar: SidebarSetup?
+
     private var extra: AccountExtra { model.extra(account.id) }
 
     var body: some View {
@@ -17,6 +19,8 @@ struct AccountSetupTab: View {
             if !summary.isMain { removeZone }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Read again when the app closes: that is when it has saved the sections Claude made.
+        .task(id: "\(account.id) \(summary.isOpen)") { sidebar = await model.sidebarSetup(of: account.id) }
     }
 
     // MARK: Rows
@@ -160,7 +164,14 @@ struct AccountSetupTab: View {
     private var sectionsRow: some View {
         let reason = model.writeGate.busyReason ?? (model.mainAccount == nil ? "There is no main account to copy from." : nil)
         let mode = SidebarSectionsMode(for: account)
-        return row("Copy Main's sidebar folders and pins", "When you bring conversations in, the folders they were in come along") {
+        let missing = sidebar?.missing ?? []
+        let detail = missing.isEmpty
+            ? "When you bring conversations in, they are filed into the folders this account already has"
+            : "Not here yet: \(missing.joined(separator: ", ")). Only Claude can create folders. Copy the prompt and paste it into a Claude Code session in \(summary.label)."
+        return row("Copy Main's sidebar folders and pins", detail) {
+            if !missing.isEmpty {
+                Button("Copy prompt") { Task { await model.copySidebarSetup(of: account.id) } }.buttonStyle(.lineSmall)
+            }
             Picker("Copy sidebar folders and pins", selection: Binding(
                 get: { mode },
                 set: { new in Task { await model.setSidebarSections(accountId: account.id, to: new) } }

@@ -509,6 +509,26 @@ public final class AppModel {
         }
     }
 
+    /// What the account lacks of the main account's sidebar, read afresh. nil for the main account.
+    public func sidebarSetup(of accountId: String) async -> SidebarSetup? {
+        guard let account = account(id: accountId), !account.isDefault, let main = mainAccount else { return nil }
+        return await Self.readSidebarSetup(from: main, to: account)
+    }
+
+    @concurrent
+    private nonisolated static func readSidebarSetup(from: AccountCopy, to: AccountCopy) async -> SidebarSetup? {
+        ClaudeAccountsCore.sidebarSetup(from: from, to: to)
+    }
+
+    /// Puts the prompt that has Claude make the sections on the clipboard.
+    public func copySidebarSetup(of accountId: String) async {
+        guard let account = account(id: accountId), let setup = await sidebarSetup(of: accountId) else {
+            notify("There is no sidebar to copy yet.")
+            return
+        }
+        copyToPasteboard(setup.prompt, said: "Copied. Paste it into a new Claude Code session in \(account.label).")
+    }
+
     // MARK: Name and badge
 
     public func presentRename(of id: String) {

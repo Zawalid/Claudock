@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Set up the sidebar on a new account. When an account lacks some of Main's sidebar folders, its Setup tab has Copy
+  prompt: paste it into a Claude Code session in that account and Claude creates the folders, files the conversations
+  and pins.
 - Reorganize your folders. Press Reorganize folders on the Projects page before you move anything: Claudock notes where
   every folder is and copies Claude's history. Move and rename them as you like, press Check, then Reconnect all. One
   step, one undo. Copy instructions for Claude gives you the rules to paste into the session that does the moving.
