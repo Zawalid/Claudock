@@ -89,6 +89,7 @@ the folders, do not copy them, and keep them on the same disk.
 ## And the rest of your setup
 
 - **Library:** skills, agents, plugins, MCP servers and instructions in one place, which of them your conversations never use, and [Add from GitHub](GUIDE.md#add-from-github).
+- **Sidebar:** your main account's sidebar folders and pins on your other accounts. For folders an account does not have yet, its Setup tab gives you a prompt that has Claude create them.
 - **Safety:** a backup before every change, undo, optional daily backups and a health page.
 
 ## What it changes on your Mac
